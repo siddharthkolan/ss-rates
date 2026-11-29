@@ -423,7 +423,8 @@ function applyCfg(c){
       cd.items.slice(0, 4).forEach(function(it){
         const src_ = cId(it && it.src), lb = cS(it && it.label, 14), f = cN(it && it.factor, 0.05, 2);
         const u = it && (it.unit === "10g" || it.unit === "kg") ? it.unit : null;
-        if (src_ && lb && f !== null && u) items.push({src: src_, label: cEsc(lb), factor: f, unit: u});
+        const rd = cN(it && it.round, 1, 1000);
+        if (src_ && lb && f !== null && u) items.push({src: src_, label: cEsc(lb), factor: f, unit: u, round: rd || 1});
       });
       if (t && g !== null && items.length) cards.push({title: cEsc(t), gst: g, items: items});
     });

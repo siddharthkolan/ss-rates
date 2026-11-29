@@ -1,6 +1,6 @@
 {
-  "versionCode": 2,
-  "versionName": "1.2",
+  "versionCode": 3,
+  "versionName": "1.3",
   "exe": "https://raw.githubusercontent.com/siddharthkolan/ss-rates/main/desktop-app/SSRateBoard.exe",
-  "notes": "Update line + button, window mode, logo"
+  "notes": "Jewellery 22K/18K bhav nearest Rs 100 round-off"
 }

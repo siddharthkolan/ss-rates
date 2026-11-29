@@ -178,8 +178,9 @@ function cmpClass(cur, old){
   return a > b ? "up" : "down";
 }
 function hhmmss(ts){ return new Date(ts).toLocaleTimeString("en-GB"); }
-function karatRate(base, factor){
-  return Math.round(base * factor / ROUND_TO) * ROUND_TO;
+function karatRate(base, factor, rnd){
+  const r = rnd || ROUND_TO;   // item ka apna round-off (config 'round'), warna ROUND_TO
+  return Math.round(base * factor / r) * r;
 }
 function removeGst(v, pct){
   if (!pct) return v;
@@ -224,7 +225,7 @@ function render(items){
       const it = items.find(x=>x.id===k.src); if (!it) return "";
       const base = removeGst(parseFloat(it[CALC_SIDE]), card.gst);
       const key = card.title + "|" + k.label;
-      let val = isNaN(base) ? null : karatRate(base, k.factor);
+      let val = isNaN(base) ? null : karatRate(base, k.factor, k.round);
       let c = prevCalc[key];
       if (!c){ c = prevCalc[key] = {val, changedAt: now, cls: ""}; }
       else if (c.val !== val){ c.cls = (val!==null && c.val!==null) ? cmpClass(val, c.val) : ""; c.val = val; c.changedAt = now; }
