@@ -640,6 +640,15 @@ def make_image(fmt, cfg=None):
     im.save(buf, "PNG")
     return buf.getvalue()
 
+def app_icon(size):
+    from PIL import Image
+    bg = Image.new("RGB", (size, size), (20, 17, 10))
+    lg = rateimage.gold_logo(int(size * 0.62), rateimage.THEMES["dark"]["gold1"], rateimage.THEMES["dark"]["gold2"]).convert("RGBA")
+    bg = bg.convert("RGBA")
+    bg.alpha_composite(lg, ((size - lg.width) // 2, (size - lg.height) // 2))
+    buf = io.BytesIO(); bg.convert("RGB").save(buf, "PNG")
+    return buf.getvalue()
+
 def daily_files():
     try:
         return sorted([n for n in os.listdir(DAILY_DIR) if re.match(r"^\d{4}-\d{2}-\d{2}-((post|story|square)\.png|reel\.mp4)$", n)], reverse=True)
@@ -800,6 +809,17 @@ class H(BaseHTTPRequestHandler):
                 if not feed_fresh():
                     return self.err(503, "rates abhi available nahi")
                 return self.send(200, make_image(g("fmt", "post")), "image/png")
+            if path == "/admin/manifest.webmanifest":
+                m = {"name": "SS Jewellers Admin", "short_name": "SS Admin", "start_url": "/admin/", "scope": "/admin/", "display": "standalone",
+                     "background_color": "#14110a", "theme_color": "#14110a",
+                     "icons": [{"src": "/admin/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+                               {"src": "/admin/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}
+                return self.send(200, m, "application/manifest+json")
+            if path == "/admin/sw.js":
+                return self.send(200, b"self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',()=>{});", "application/javascript", [("Service-Worker-Allowed", "/admin/")])
+            m2 = re.match(r"^/admin/icon-(192|512)\.png$", path)
+            if m2:
+                return self.send(200, app_icon(int(m2.group(1))), "image/png")
             if path in ("/admin", "/admin/"):
                 return self.send(200, read_html(), "text/html; charset=utf-8")
             if path == "/admin/healthz":

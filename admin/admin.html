@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="hi"><head><meta charset="utf-8">
+<html lang="hi"><head>
+<link rel="manifest" href="/admin/manifest.webmanifest"><meta name="theme-color" content="#14110a"><link rel="apple-touch-icon" href="/admin/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SS Jewellers - Admin</title>
 <style>
@@ -294,4 +295,5 @@ async function vAcct(){const s=await api("/settings"),st=await api("/status");
  $("#lo").onclick=async()=>{await api("/logout",{method:"POST"}).catch(()=>{});showLogin()}}
 
 api("/status").then(()=>start()).catch(()=>showLogin());
+if("serviceWorker" in navigator)navigator.serviceWorker.register("/admin/sw.js",{scope:"/admin/"}).catch(()=>{});
 </script></body></html>
