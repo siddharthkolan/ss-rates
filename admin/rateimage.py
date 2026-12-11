@@ -93,7 +93,7 @@ def box(img, xy, radius, fill=None, outline=None, width=2):
     ImageDraw.Draw(lay).rounded_rectangle([0, 0, x1 - x0, y1 - y0], radius=radius, fill=fill, outline=outline, width=width)
     img.alpha_composite(lay, (x0, y0))
 
-def render(fmt, rates, cfg, when):
+def render(fmt, rates, cfg, when, skip_rows=False, rows_out=None):
     """rates: dict g24/j22/j18/silver (float). cfg: theme, heading, note, show_18k, show_silver. when: '11 December 2026 | 10:00 AM'"""
     W, H = SIZES.get(fmt, SIZES["post"])
     k = {"story": 1.0, "post": 0.8, "square": 0.56}.get(fmt, 0.8)
@@ -153,6 +153,11 @@ def render(fmt, rates, cfg, when):
     lf, sf = sans(int(min(36, ch * 0.26))), sans(int(min(22, ch * 0.15)), "Regular")
     pf2 = sans(int(min(70, ch * 0.45)), "Bold")
     for label, unit, val in rows:
+        if rows_out is not None:
+            rows_out.append((y, ch, label))
+        if skip_rows:
+            y += ch + gap
+            continue
         box(img, [78, y, W - 78, y + ch], 22, fill=T["card"], outline=T["cardline"])
         d.rounded_rectangle([78, y + 16, 85, y + ch - 16], radius=3, fill=T["gold2"] + (255,))
         lm, sm = lf.getmetrics(), sf.getmetrics()

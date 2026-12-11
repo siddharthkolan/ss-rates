@@ -237,6 +237,12 @@ async function vImg(){const r=await api("/imgcfg"),key=(await api("/settings")).
  <div id="fl" style="margin-top:8px"></div>
  <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="b g" id="fadd">+ Din jodo</button><button class="b g" id="fpre">Fixed tareekh wale jod do</button><button class="b" id="fsv">Festival save</button></div>
  <div class="sm" style="margin-top:6px">Dhanteras, Diwali, Akshaya Tritiya jaise din ki tareekh saal-dar-saal badalti hai, unhe YYYY-MM-DD se daalo.</div></div>
+ <div class="card"><h2>Animated reel (Hindi awaaz)</h2><div class="sm">Image jaisa hi design, cards ek-ek karke aate hain aur Hindi mein bhav bola jata hai (~25 second, 1080x1920). Roz image ke saath apne aap banti hai. Instagram par aapko khud post karni hogi.</div>
+ <div class="row" style="margin-top:8px"><label><input type="checkbox" id="irl" ${c.reel?"checked":""}> Roz reel banao</label><label><input type="checkbox" id="ivo" ${c.voice?"checked":""}> Hindi awaaz</label></div>
+ <div id="rst" class="sm" style="margin-top:8px"></div>
+ <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="b" id="rsv">Reel settings save</button><button class="b g" id="rrun">Abhi reel banao</button></div>
+ <div id="rvid" style="margin-top:10px"></div>
+ <div class="sm" style="word-break:break-all;margin-top:8px">Public link: <code id="rlk"></code></div></div>
  <div class="card"><h2>Preview</h2><div style="text-align:center"><img id="ipv" style="max-width:100%;max-height:78vh;border-radius:12px;border:1px solid var(--line)"></div>
  <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="b g" id="irf">Refresh</button><a id="idl"><button class="b" type="button">Download PNG</button></a></div></div>
  <div class="card"><h2>Public link (ManyChat / kahin bhi)</h2><div class="sm">Ye link hamesha taaza bhav ki image deta hai.</div>
@@ -250,6 +256,14 @@ async function vImg(){const r=await api("/imgcfg"),key=(await api("/settings")).
  $("#fadd").onclick=()=>{FS.push({date:"",heading:"",note:"",theme:""});drawF()};
  $("#fpre").onclick=()=>{[["01-01","NAYA SAAL MUBARAK"],["01-26","GANTANTRA DIWAS"],["08-15","SWATANTRATA DIWAS"]].forEach(([d,h])=>{if(!FS.some(f=>f.date===d))FS.push({date:d,name:h,heading:h,note:"",theme:""})});drawF()};
  $("#fsv").onclick=async()=>{try{FS.forEach(f=>f.name=f.name||f.heading);await api("/imgcfg",{method:"PUT",body:{festivals:FS}});toast("Festival save ho gaye")}catch(e){toast(e.message,1)}};
+ const rdraw=async()=>{const r=await api("/reel/status");const L=(await api("/daily")).files.find(n=>n.endsWith("-reel.mp4"));
+  $("#rst").innerHTML=!r.ready?`<span class="pill bad">ffmpeg nahi hai</span> VPS par installer dobara chalao.`:r.running?`Ban rahi hai... ${Math.round(r.progress*100)}%`:r.err?`<span class="pill bad">Error</span> ${esc(r.err)}`:r.last?`Aakhri reel: ${esc(r.last.date)} (${r.last.seconds}s, ${r.last.voice?"awaaz ke saath":"bina awaaz (TTS nahi chala)"})`:"Abhi koi reel nahi bani.";
+  $("#rvid").innerHTML=L&&!r.running?`<video src="/admin/api/daily/${L}?inline=1" controls playsinline style="max-height:70vh;max-width:100%;border-radius:12px"></video><div style="margin-top:6px"><a href="/admin/api/daily/${L}"><button class="b" type="button">Download MP4</button></a></div>`:"";
+  $("#rlk").textContent=`${location.origin}/rate-reel.mp4?key=${key}`;
+  if(r.running)setTimeout(()=>{if($("#rst"))rdraw()},3000)};
+ rdraw();
+ $("#rsv").onclick=async()=>{try{await api("/imgcfg",{method:"PUT",body:{reel:$("#irl").checked,voice:$("#ivo").checked}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
+ $("#rrun").onclick=async()=>{try{await api("/reel/run",{method:"POST"});toast("Reel ban rahi hai, 1-3 minute lagenge");setTimeout(rdraw,1500)}catch(e){toast(e.message,1)}};
  const q=()=>`fmt=${$("#if").value}&theme=${$("#it").value}&heading=${encodeURIComponent($("#ih").value)}&note=${encodeURIComponent($("#in").value)}&show_18k=${$("#i18").checked?1:0}&show_silver=${$("#isv").checked?1:0}`;
  const pv=()=>{$("#ipv").src="/admin/api/image?"+q()+"&t="+Date.now();$("#idl").href="/admin/api/image?"+q()+"&dl=1";$("#ilk").textContent=`${location.origin}/rate-image.png?key=${key}&fmt=${$("#if").value}`};
  ["if","it","i18","isv"].forEach(i=>$("#"+i).onchange=pv);$("#irf").onclick=pv;

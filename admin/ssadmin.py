@@ -24,6 +24,10 @@ try:
     IMG_OK, IMG_ERR = True, ""
 except Exception as _e:
     rateimage, IMG_OK, IMG_ERR = None, False, str(_e)
+try:
+    import reel
+except Exception:
+    reel = None
 
 # ---------------------------------------------------------------- json files
 def jload(name, default):
@@ -559,7 +563,7 @@ def render_reply(template):
 # ---------------------------------------------------------------- daily rate image
 DEFAULT_IMG = {"enabled": True, "time": "10:00", "theme": "dark", "heading": "AAJ KA BHAV",
                "note": "* GST aur making charges alag. Bhav pal-pal badalte hain.", "show_18k": True, "show_silver": True,
-               "festivals": []}
+               "festivals": [], "reel": True, "voice": True}
 DAILY_DIR = os.path.join(DATA, "daily")
 os.makedirs(DAILY_DIR, exist_ok=True)
 
@@ -592,6 +596,8 @@ def clean_imgcfg(b, base=None):
     if "enabled" in b: c["enabled"] = bool(b["enabled"])
     if "show_18k" in b: c["show_18k"] = bool(b["show_18k"])
     if "show_silver" in b: c["show_silver"] = bool(b["show_silver"])
+    if "reel" in b: c["reel"] = bool(b["reel"])
+    if "voice" in b: c["voice"] = bool(b["voice"])
     if "time" in b:
         if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(b["time"])): raise ValueError("time HH:MM (24 ghante) mein likho")
         c["time"] = str(b["time"])
@@ -636,7 +642,7 @@ def make_image(fmt, cfg=None):
 
 def daily_files():
     try:
-        return sorted([n for n in os.listdir(DAILY_DIR) if re.match(r"^\d{4}-\d{2}-\d{2}-(post|story|square)\.png$", n)], reverse=True)
+        return sorted([n for n in os.listdir(DAILY_DIR) if re.match(r"^\d{4}-\d{2}-\d{2}-((post|story|square)\.png|reel\.mp4)$", n)], reverse=True)
     except OSError:
         return []
 
@@ -648,11 +654,46 @@ def run_daily(day=None):
         with open(os.path.join(DAILY_DIR, "%s-%s.png" % (day, fmt)), "wb") as f:
             f.write(data)
     names = daily_files()
-    for n in names[90:]:
+    for n in names[120:]:
         try: os.remove(os.path.join(DAILY_DIR, n))
         except OSError: pass
     jsave("daily_state.json", {"date": day, "time": int(time.time())})
     return day
+
+reel_state = {"running": False, "progress": 0.0, "err": "", "info": None, "day": ""}
+
+def reel_ready():
+    return bool(reel) and IMG_OK and reel.have_ffmpeg()
+
+def run_reel(day=None):
+    """Alag thread mein chalta hai (kai minute lag sakte hain)."""
+    day = day or datetime.now(IST).strftime("%Y-%m-%d")
+    with lock:
+        if reel_state["running"]:
+            return False
+        reel_state.update(running=True, progress=0.0, err="", day=day)
+    def job():
+        try:
+            if not reel_ready():
+                raise RuntimeError("ffmpeg ya reel.py install nahi hai")
+            cfg = effective_cfg(get_imgcfg(), day)
+            d = derived()
+            if not all(k in d for k in ("g24", "j22", "j18", "silver")):
+                raise ValueError("rates abhi available nahi")
+            when = datetime.now(IST).strftime("%d %B %Y  \u00b7  %I:%M %p").lstrip("0")
+            out = os.path.join(DAILY_DIR, "%s-reel.mp4" % day)
+            tmpo = out + ".part.mp4"
+            info = reel.make_reel(d, cfg, when, datetime.strptime(day, "%Y-%m-%d").date(), tmpo, voice=cfg.get("voice", True),
+                                  progress=lambda p: reel_state.update(progress=round(p, 2)))
+            os.replace(tmpo, out)
+            reel_state["info"] = info
+            jsave("reel_state.json", {"date": day, "time": int(time.time()), **info})
+        except Exception as e:
+            reel_state["err"] = str(e)[:300]
+        finally:
+            reel_state["running"] = False
+    threading.Thread(target=job, daemon=True).start()
+    return True
 
 def daily_loop():
     while True:
@@ -668,6 +709,8 @@ def daily_loop():
             if now.strftime("%H:%M") >= cfg["time"]:
                 run_daily(today)
                 print("[ssadmin] daily image bani:", today, flush=True)
+                if cfg.get("reel") and reel_ready():
+                    run_reel(today)
         except Exception as e:
             print("[ssadmin] daily image error:", e, flush=True)
 
@@ -741,6 +784,15 @@ class H(BaseHTTPRequestHandler):
                 except ValueError as e:
                     return self.err(400, str(e))
                 return self.send(200, {"ok": True, "id": lid, "new": new})
+            if path == "/rate-reel.mp4" and method == "GET":
+                g = lambda k, d="": (q.get(k) or [d])[0]
+                if not hmac.compare_digest(g("key"), get_settings()["api_key"]):
+                    return self.err(403, "key galat")
+                fs = [n for n in daily_files() if n.endswith("-reel.mp4")]
+                if not fs:
+                    return self.err(404, "reel abhi bani nahi")
+                with open(os.path.join(DAILY_DIR, fs[0]), "rb") as f:
+                    return self.send(200, f.read(), "video/mp4", [("Content-Disposition", "inline; filename=" + fs[0])])
             if path == "/rate-image.png" and method == "GET":
                 g = lambda k, d="": (q.get(k) or [d])[0]
                 if not hmac.compare_digest(g("key"), get_settings()["api_key"]):
@@ -953,6 +1005,12 @@ class H(BaseHTTPRequestHandler):
             if method == "PUT":
                 jsave("imgcfg.json", clean_imgcfg(self.body()))
                 return self.send(200, {"ok": True})
+        if ep == "/reel/run" and method == "POST":
+            if not reel_ready():
+                raise RuntimeError("Reel ke liye ffmpeg chahiye (installer chalao)")
+            return self.send(200, {"ok": True, "started": run_reel()})
+        if ep == "/reel/status" and method == "GET":
+            return self.send(200, {**reel_state, "ready": reel_ready(), "last": jload("reel_state.json", None)})
         if ep == "/daily" and method == "GET":
             return self.send(200, {"files": daily_files()[:30]})
         if ep == "/daily/run" and method == "POST":
@@ -962,7 +1020,9 @@ class H(BaseHTTPRequestHandler):
             if n not in daily_files():
                 return self.err(404, "file nahi mili")
             with open(os.path.join(DAILY_DIR, n), "rb") as f:
-                return self.send(200, f.read(), "image/png", [("Content-Disposition", "attachment; filename=" + n)])
+                mt = "video/mp4" if n.endswith(".mp4") else "image/png"
+                disp = "inline" if (q.get("inline") or [""])[0] else "attachment; filename=" + n
+                return self.send(200, f.read(), mt, [("Content-Disposition", disp)])
         if ep == "/leads" and method == "GET":
             st = (q.get("status") or [""])[0]
             rows, counts, today = list_leads(st)
