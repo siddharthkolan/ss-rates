@@ -1,0 +1,770 @@
+#!/usr/bin/env python3
+# Shree SS Jewellers - Admin panel (backend). Sirf Python standard library, koi pip package nahi.
+# Kaam: live rates + history, app config (GitHub par push), price calculator (/price), reply text.
+import os, sys, json, time, sqlite3, threading, hashlib, hmac, secrets, base64, re, io, csv
+import urllib.request, urllib.error, urllib.parse
+from datetime import datetime, timezone, timedelta
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from http.cookies import SimpleCookie
+
+VERSION = "1.0"
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.environ.get("SSADMIN_DATA", "/opt/ssadmin/data")
+PORT = int(os.environ.get("PORT", "8090"))
+HOST = os.environ.get("BIND", "127.0.0.1")
+FEED_URL = os.environ.get("FEED_URL", "https://bcast.ratnamgold.in:7768/VOTSBroadcastStreaming/Services/xml/GetLiveRateByTemplateID/ratnam")
+os.makedirs(DATA, exist_ok=True)
+os.makedirs(os.path.join(DATA, "versions"), exist_ok=True)
+
+lock = threading.RLock()
+
+# ---------------------------------------------------------------- json files
+def jload(name, default):
+    try:
+        with open(os.path.join(DATA, name), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+def jsave(name, obj, private=False):
+    p = os.path.join(DATA, name)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    if private:
+        os.chmod(tmp, 0o600)
+    os.replace(tmp, p)
+
+DEFAULT_SETTINGS = {
+    "api_key": "",
+    "github_token": "",
+    "github_repo": "siddharthkolan/ss-rates",
+    "github_branch": "main",
+    "calc": {
+        "gold24_id": "5873", "jewel_id": "5874", "silver_id": "5872",
+        "gold24_div": 1.0, "jewel_div": 1.03, "silver_div": 1.0,
+        "k22": 0.92, "k18": 0.75 / 0.995, "round": 100,
+    },
+}
+
+DEFAULT_TEMPLATE_PRICE = (
+    "🛍️ {name}\n\n"
+    "Weight: {weight} g ({purity})\n"
+    "Sone ka rate: {rate_g} /gram\n"
+    "Sone ki keemat: {metal}\n"
+    "Making ({making_label}): {making}\n"
+    "GST {gst_pct}%: {gst}\n\n"
+    "✅ Total: {total}\n\n"
+    "Rate live hai, dukaan par thoda badal sakta hai.\n"
+    "Shree SS Jewellers, 22 Jineshwar Market, Azad Chowk, Jaora"
+)
+
+DEFAULT_PRICING = {"gst": 3, "round_total": 10, "bold_digits": True, "template": DEFAULT_TEMPLATE_PRICE, "products": []}
+
+DEFAULT_REPLY = {"template": (
+    "📅 Aaj ka bhav ({date})\n\n"
+    "🥇 Sona 24K: {g24} /10 gram\n"
+    "💍 Jewellery 22K: {j22} /10 gram\n"
+    "💍 Jewellery 18K: {j18} /10 gram\n"
+    "🥈 Chandi: {silver} /kg\n\n"
+    "Rate mein badlav ho sakta hai. Pakka bhav dukaan par poochein.\n\n"
+    "Shree SS Jewellers, 22 Jineshwar Market, Azad Chowk, Jaora\n\n"
+    "GST and making charges not included")}
+
+def get_settings():
+    s = jload("settings.json", {})
+    out = json.loads(json.dumps(DEFAULT_SETTINGS))
+    for k, v in s.items():
+        if k == "calc" and isinstance(v, dict):
+            out["calc"].update(v)
+        else:
+            out[k] = v
+    return out
+
+def save_settings(s):
+    jsave("settings.json", s, private=True)
+
+_s = get_settings()
+if not _s.get("api_key"):
+    _s["api_key"] = secrets.token_hex(8)
+    save_settings(_s)
+
+# ---------------------------------------------------------------- auth
+def hash_pw(pw, salt=None):
+    salt = salt or secrets.token_hex(16)
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), bytes.fromhex(salt), 200000).hex()
+    return {"salt": salt, "hash": h}
+
+def check_pw(pw):
+    a = jload("auth.json", None)
+    if not a:
+        return False
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), bytes.fromhex(a["salt"]), 200000).hex()
+    return hmac.compare_digest(h, a["hash"])
+
+if not os.path.exists(os.path.join(DATA, "auth.json")):
+    init = os.environ.get("ADMIN_PASSWORD", "")
+    if not init:
+        init = secrets.token_urlsafe(9)
+        print("[ssadmin] ADMIN_PASSWORD diya nahi gaya, nayi password:", init, flush=True)
+    jsave("auth.json", hash_pw(init), private=True)
+
+sessions = {}          # token -> expiry
+fails = {}             # ip -> [count, blocked_until]
+SESSION_SECS = 12 * 3600
+
+def new_session():
+    t = secrets.token_urlsafe(32)
+    with lock:
+        now = time.time()
+        for k in [k for k, v in sessions.items() if v < now]:
+            sessions.pop(k, None)
+        sessions[t] = now + SESSION_SECS
+    return t
+
+def valid_session(t):
+    with lock:
+        e = sessions.get(t or "")
+        return bool(e and e > time.time())
+
+# ---------------------------------------------------------------- feed
+feed = {"rows": {}, "order": [], "ts": 0.0, "ok": False, "err": "starting"}
+
+def num(x):
+    try:
+        return float(str(x).replace(",", ""))
+    except Exception:
+        return None
+
+def parse_feed(text):
+    rows, order = {}, []
+    for line in text.replace("\r", "").split("\n"):
+        p = [x.strip() for x in line.split("\t")]
+        p = [x for x in p if x != ""]
+        if len(p) >= 4 and p[0].isdigit():
+            rid = p[0]
+            rows[rid] = {"id": rid, "name": p[1], "buy": num(p[2]), "sell": num(p[3]),
+                         "high": num(p[4]) if len(p) > 4 else None, "low": num(p[5]) if len(p) > 5 else None}
+            order.append(rid)
+    return rows, order
+
+def fetch_feed():
+    req = urllib.request.Request(FEED_URL + "?_=" + str(int(time.time() * 1000)), headers={"User-Agent": "SSAdmin/1.0"})
+    with urllib.request.urlopen(req, timeout=6) as r:
+        return r.read().decode("utf-8", "replace")
+
+def feed_loop():
+    while True:
+        try:
+            rows, order = parse_feed(fetch_feed())
+            if not rows:
+                raise ValueError("feed mein koi row nahi")
+            with lock:
+                feed.update(rows=rows, order=order, ts=time.time(), ok=True, err="")
+        except Exception as e:
+            with lock:
+                feed["ok"] = False
+                feed["err"] = str(e)[:200]
+        time.sleep(3)
+
+def feed_fresh():
+    with lock:
+        return feed["ok"] and (time.time() - feed["ts"]) < 120
+
+def sell_of(rows, rid):
+    r = rows.get(str(rid))
+    return r["sell"] if r and r["sell"] else None
+
+def derived(rows=None):
+    """24K / 22K / 18K (10 gram) aur chandi (kg) - rate_server jaise hi formula."""
+    with lock:
+        rows = rows if rows is not None else feed["rows"]
+    c = get_settings()["calc"]
+    out = {}
+    g = sell_of(rows, c["gold24_id"])
+    gj = sell_of(rows, c["jewel_id"])
+    sv = sell_of(rows, c["silver_id"])
+    rnd = float(c.get("round", 100)) or 1
+    if g:
+        out["g24"] = g / float(c["gold24_div"])
+    if gj:
+        base = gj / float(c["jewel_div"])
+        out["j22"] = round(base * float(c["k22"]) / rnd) * rnd
+        out["j18"] = round(base * float(c["k18"]) / rnd) * rnd
+    if sv:
+        out["silver"] = sv / float(c["silver_div"])
+    for key, rid in (("gold_usd", "5866"), ("silver_usd", "5867"), ("inr", "5868")):
+        v = sell_of(rows, rid)
+        if v:
+            out[key] = v
+    return out
+
+# ---------------------------------------------------------------- formatting
+def inr(n):
+    n = int(round(n))
+    s = str(abs(n))
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        s = ",".join(groups + [tail])
+    return ("-" if n < 0 else "") + "₹" + s
+
+BOLD = {ord(str(d)): chr(0x1D7EC + d) for d in range(10)}
+def bold(s):
+    return s.translate(BOLD)
+
+IST = timezone(timedelta(hours=5, minutes=30))
+def now_label():
+    return datetime.now(IST).strftime("%d %b, %I:%M %p")
+
+# ---------------------------------------------------------------- history
+DB = os.path.join(DATA, "history.db")
+def db():
+    c = sqlite3.connect(DB, timeout=10)
+    c.execute("CREATE TABLE IF NOT EXISTS h (ts INTEGER, k TEXT, v REAL)")
+    c.execute("CREATE INDEX IF NOT EXISTS hk ON h (k, ts)")
+    return c
+
+def record_loop():
+    last_prune = 0
+    while True:
+        time.sleep(60)
+        try:
+            if not feed_fresh():
+                continue
+            d = derived()
+            ts = int(time.time())
+            c = db()
+            c.executemany("INSERT INTO h VALUES (?,?,?)", [(ts, k, v) for k, v in d.items()])
+            if ts - last_prune > 86400:
+                c.execute("DELETE FROM h WHERE ts < ?", (ts - 400 * 86400,))
+                last_prune = ts
+            c.commit()
+            c.close()
+        except Exception as e:
+            print("[ssadmin] history error:", e, flush=True)
+
+RANGES = {"1d": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "90d": 90 * 86400, "365d": 365 * 86400}
+SERIES = ["j22", "j18", "g24", "silver", "gold_usd", "silver_usd", "inr"]
+
+def history(key, rng):
+    secs = RANGES.get(rng, 86400)
+    c = db()
+    rows = c.execute("SELECT ts, v FROM h WHERE k=? AND ts>=? ORDER BY ts", (key, int(time.time()) - secs)).fetchall()
+    c.close()
+    return rows
+
+# ---------------------------------------------------------------- config
+CONFIG_FILE = "config.json"
+GH_API = "https://api.github.com"
+
+def gh_request(method, path, token=None, body=None):
+    s = get_settings()
+    url = GH_API + path.replace("{repo}", s["github_repo"])
+    headers = {"User-Agent": "SSAdmin/1.0", "Accept": "application/vnd.github+json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read().decode()).get("message", "")
+        except Exception:
+            msg = ""
+        raise RuntimeError("GitHub %s: %s" % (e.code, msg or e.reason))
+
+def gh_get_config():
+    s = get_settings()
+    j = gh_request("GET", "/repos/{repo}/contents/config.json?ref=" + urllib.parse.quote(s["github_branch"]), s["github_token"] or None)
+    return json.loads(base64.b64decode(j["content"]).decode("utf-8")), j["sha"]
+
+def gh_push_config(cfg, message):
+    s = get_settings()
+    if not s["github_token"]:
+        raise RuntimeError("GitHub token set nahi hai (Account tab mein daalo)")
+    _, sha = gh_get_config()
+    text = json.dumps(cfg, ensure_ascii=False, indent=2) + "\n"
+    j = gh_request("PUT", "/repos/{repo}/contents/config.json", s["github_token"], {
+        "message": message or "Admin panel se config update",
+        "content": base64.b64encode(text.encode("utf-8")).decode(),
+        "sha": sha, "branch": s["github_branch"]})
+    return j.get("commit", {}).get("sha", "")[:7]
+
+def load_config():
+    cfg = jload(CONFIG_FILE, None)
+    if cfg is None:
+        cfg, _ = gh_get_config()
+        jsave(CONFIG_FILE, cfg)
+    return cfg
+
+URL_RE = re.compile(r"^(https://\S{4,390}|tel:\+?\d{6,15})$")
+ID_RE = re.compile(r"^\d{1,6}$")
+COL_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+def check_ids(errs, v, where):
+    if not isinstance(v, list) or len(v) > 12:
+        errs.append(where + ": list honi chahiye (max 12)")
+        return
+    for i in v:
+        if not (isinstance(i, str) and ID_RE.match(i)):
+            errs.append("%s: '%s' galat ID (sirf 1-6 digit)" % (where, i))
+
+def check_jewellery(errs, cards, where):
+    if not isinstance(cards, list) or len(cards) > 4:
+        errs.append(where + ": max 4 cards")
+        return
+    for ci, cd in enumerate(cards):
+        w = "%s card %d" % (where, ci + 1)
+        if not isinstance(cd, dict):
+            errs.append(w + ": galat format"); continue
+        if not (isinstance(cd.get("title"), str) and 0 < len(cd["title"]) <= 20):
+            errs.append(w + ": title 1-20 akshar")
+        g = cd.get("gst")
+        if not (isinstance(g, (int, float)) and 0 <= g <= 28):
+            errs.append(w + ": GST 0-28 hona chahiye")
+        items = cd.get("items")
+        if not isinstance(items, list) or not (1 <= len(items) <= 4):
+            errs.append(w + ": 1 se 4 items chahiye"); continue
+        for ii, it in enumerate(items):
+            x = "%s item %d" % (w, ii + 1)
+            if not (isinstance(it.get("src"), str) and ID_RE.match(it["src"])):
+                errs.append(x + ": src ID galat")
+            if not (isinstance(it.get("label"), str) and 0 < len(it["label"]) <= 14):
+                errs.append(x + ": label 1-14 akshar")
+            f = it.get("factor")
+            if not (isinstance(f, (int, float)) and 0.05 <= f <= 2):
+                errs.append(x + ": factor 0.05 se 2")
+            if it.get("unit") not in ("10g", "kg"):
+                errs.append(x + ": unit 10g ya kg")
+            r = it.get("round")
+            if r is not None and not (isinstance(r, (int, float)) and 1 <= r <= 1000):
+                errs.append(x + ": round 1 se 1000")
+
+def validate_config(cfg):
+    errs = []
+    if not isinstance(cfg, dict):
+        return ["config object honi chahiye"]
+    if len(json.dumps(cfg)) > 120000:
+        errs.append("config bahut badi hai")
+    if "feedUrl" in cfg and not (isinstance(cfg["feedUrl"], str) and re.match(r"^https://[^\s\"'<>]{4,290}$", cfg["feedUrl"])):
+        errs.append("feedUrl https se shuru hona chahiye")
+    for k, n in (("shopName", 60), ("subtitle", 100)):
+        if k in cfg and not (isinstance(cfg[k], str) and len(cfg[k]) <= n):
+            errs.append("%s: max %d akshar" % (k, n))
+    b = cfg.get("banner")
+    if b is not None:
+        if not isinstance(b, dict): errs.append("banner galat")
+        else:
+            if "text" in b and not (isinstance(b["text"], str) and len(b["text"]) <= 200): errs.append("banner text max 200")
+            if "color" in b and not (isinstance(b["color"], str) and COL_RE.match(b["color"])): errs.append("banner color #rrggbb")
+    for k in ("ticker", "notification"):
+        v = cfg.get(k)
+        if v is not None and not isinstance(v, dict):
+            errs.append(k + " galat")
+    ln = cfg.get("links")
+    if ln is not None:
+        if not isinstance(ln, dict): errs.append("links galat")
+        else:
+            for k, v in ln.items():
+                if not isinstance(v, dict): errs.append("link " + k + " galat"); continue
+                if "url" in v and not (isinstance(v["url"], str) and URL_RE.match(v["url"])):
+                    errs.append("link %s: url https:// ya tel:+91... se shuru ho" % k)
+                if "label" in v and not (isinstance(v["label"], str) and len(v["label"]) <= 14):
+                    errs.append("link %s: label max 14" % k)
+    for sect, prefix in ((cfg, ""), (cfg.get("tv") or {}, "tv."), (cfg.get("phone") or {}, "phone.")):
+        if not isinstance(sect, dict):
+            errs.append(prefix + "section galat"); continue
+        for k in ("leftIds", "hideIds"):
+            if k in sect: check_ids(errs, sect[k], prefix + k)
+        if "jewellery" in sect: check_jewellery(errs, sect["jewellery"], prefix + "jewellery")
+    th = cfg.get("theme")
+    if th is not None and not (isinstance(th, dict) and (("fontScale" not in th) or (isinstance(th["fontScale"], (int, float)) and 0.6 <= th["fontScale"] <= 1.6))):
+        errs.append("theme.fontScale 0.6 se 1.6")
+    return errs
+
+def save_config(cfg, push, message):
+    errs = validate_config(cfg)
+    if errs:
+        raise ValueError("; ".join(errs[:8]))
+    with lock:
+        jsave(CONFIG_FILE, cfg)
+        jsave("versions/config-%s.json" % datetime.now(IST).strftime("%Y%m%d-%H%M%S"), cfg)
+        names = sorted(os.listdir(os.path.join(DATA, "versions")))
+        for n in names[:-60]:
+            try: os.remove(os.path.join(DATA, "versions", n))
+            except OSError: pass
+    commit = ""
+    if push:
+        commit = gh_push_config(cfg, message)
+        meta = {"time": int(time.time()), "commit": commit}
+        jsave("push_meta.json", meta)
+    return commit
+
+# ---------------------------------------------------------------- pricing
+def get_pricing():
+    p = jload("pricing.json", {})
+    out = json.loads(json.dumps(DEFAULT_PRICING))
+    out.update({k: v for k, v in p.items() if k in out})
+    return out
+
+PURITY_KEY = {"24K": "g24", "22K": "j22", "18K": "j18", "SILVER": "silver"}
+
+def calc_price(weight, purity, mtype, mval, gst_pct, rnd):
+    d = derived()
+    key = PURITY_KEY.get(str(purity).upper())
+    if not key or key not in d:
+        raise ValueError("is purity ka rate abhi available nahi")
+    weight = float(weight); mval = float(mval or 0); gst_pct = float(gst_pct)
+    rate_g = d[key] / (1000.0 if key == "silver" else 10.0)
+    metal = weight * rate_g
+    if mtype == "percent":
+        making = metal * mval / 100.0; label = ("%g%%" % mval)
+    elif mtype == "per_gram":
+        making = weight * mval; label = ("₹%g/gram" % mval)
+    else:
+        making = mval; label = "flat"
+    sub = metal + making
+    gst = sub * gst_pct / 100.0
+    total = sub + gst
+    rnd = float(rnd) if rnd else 1
+    total_r = round(total / rnd) * rnd
+    return {"purity": str(purity).upper(), "weight": weight, "rate_g": rate_g, "metal": metal, "making": making,
+            "making_label": label, "subtotal": sub, "gst_pct": gst_pct, "gst": gst, "total": total, "total_rounded": total_r}
+
+def render_price(name, r, pricing):
+    vals = {"name": name or "Item", "weight": ("%g" % r["weight"]), "purity": r["purity"],
+            "rate_g": inr(r["rate_g"]), "metal": inr(r["metal"]), "making": inr(r["making"]),
+            "making_label": r["making_label"], "gst_pct": ("%g" % r["gst_pct"]), "gst": inr(r["gst"]),
+            "total": inr(r["total_rounded"]), "date": now_label()}
+    t = pricing.get("template") or DEFAULT_TEMPLATE_PRICE
+    for k, v in vals.items():
+        t = t.replace("{" + k + "}", bold(v) if pricing.get("bold_digits") and k not in ("name", "purity", "making_label") else v)
+    return t
+
+def manychat(text, ch):
+    ch = ch if ch in ("whatsapp", "instagram", "messenger") else "whatsapp"
+    return {"version": "v2", "content": {"type": ch, "messages": [{"type": "text", "text": text}], "actions": [], "quick_replies": []}}
+
+# ---------------------------------------------------------------- reply template
+def get_reply():
+    r = jload("reply.json", {})
+    t = r.get("template")
+    return {"template": t if isinstance(t, str) and t.strip() else DEFAULT_REPLY["template"]}
+
+def render_reply(template):
+    d = derived()
+    if not all(k in d for k in ("g24", "j22", "j18", "silver")):
+        raise ValueError("rates abhi available nahi")
+    vals = {"date": now_label(), "g24": inr(d["g24"]), "j22": inr(d["j22"]), "j18": inr(d["j18"]), "silver": inr(d["silver"])}
+    for k, v in vals.items():
+        template = template.replace("{" + k + "}", v if k == "date" else bold(v))
+    return template
+
+# ---------------------------------------------------------------- http
+def read_html():
+    with open(os.path.join(HERE, "admin.html"), "rb") as f:
+        return f.read()
+
+class H(BaseHTTPRequestHandler):
+    server_version = "SSAdmin/" + VERSION
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *a):
+        pass
+
+    def ip(self):
+        return (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+
+    def send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        if not isinstance(body, (bytes, bytearray)):
+            body = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        for k, v in (extra or []):
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def err(self, code, msg):
+        self.send(code, {"error": msg})
+
+    def cookie(self):
+        c = SimpleCookie(self.headers.get("Cookie", ""))
+        return c["ssa"].value if "ssa" in c else None
+
+    def authed(self):
+        return valid_session(self.cookie())
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 400000:
+            raise ValueError("body bahut badi")
+        raw = self.rfile.read(n) if n else b"{}"
+        return json.loads(raw.decode("utf-8") or "{}")
+
+    def do_GET(self):
+        self.route("GET")
+
+    def do_POST(self):
+        self.route("POST")
+
+    def do_PUT(self):
+        self.route("PUT")
+
+    def route(self, method):
+        try:
+            u = urllib.parse.urlparse(self.path)
+            path, q = u.path, urllib.parse.parse_qs(u.query)
+            if path == "/price" and method == "GET":
+                return self.price(q)
+            if path in ("/admin", "/admin/"):
+                return self.send(200, read_html(), "text/html; charset=utf-8")
+            if path == "/admin/healthz":
+                return self.send(200, {"ok": True, "version": VERSION})
+            if not path.startswith("/admin/api/"):
+                return self.err(404, "not found")
+            ep = path[len("/admin/api"):]
+            if ep == "/login" and method == "POST":
+                return self.login()
+            if not self.authed():
+                return self.err(401, "login zaroori hai")
+            if method != "GET" and self.headers.get("X-SSA") != "1":
+                return self.err(403, "bad request")
+            return self.api(method, ep, q)
+        except ValueError as e:
+            self.err(400, str(e))
+        except RuntimeError as e:
+            self.err(502, str(e))
+        except Exception as e:
+            print("[ssadmin] error:", repr(e), flush=True)
+            self.err(500, "server error")
+
+    # ---- login
+    def login(self):
+        ip = self.ip()
+        with lock:
+            f = fails.get(ip, [0, 0])
+            if f[1] > time.time():
+                return self.err(429, "bahut galat koshish, thodi der baad try karo")
+        b = self.body()
+        if check_pw(str(b.get("password", ""))):
+            with lock:
+                fails.pop(ip, None)
+            tok = new_session()
+            flags = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+            return self.send(200, {"ok": True}, extra=[("Set-Cookie", "ssa=%s; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=%d%s" % (tok, SESSION_SECS, flags))])
+        with lock:
+            f = fails.get(ip, [0, 0])
+            f[0] += 1
+            if f[0] >= 5:
+                f[1] = time.time() + 900
+                f[0] = 0
+            fails[ip] = f
+        time.sleep(1)
+        self.err(401, "password galat hai")
+
+    # ---- public price endpoint (ManyChat)
+    def price(self, q):
+        g = lambda k, d="": (q.get(k) or [d])[0]
+        if not hmac.compare_digest(g("key"), get_settings()["api_key"]):
+            return self.err(403, "key galat")
+        ch = g("ch", "whatsapp")
+        pricing = get_pricing()
+        if not feed_fresh():
+            return self.send(200, manychat("Rate update ho rahe hain, thodi der baad try karein. 🙏", ch))
+        try:
+            if g("id"):
+                p = next((x for x in pricing["products"] if str(x.get("id")) == g("id")), None)
+                if not p:
+                    return self.err(404, "product nahi mila")
+                r = calc_price(p["weight"], p["purity"], p.get("making_type", "percent"), p.get("making_value", 0), pricing["gst"], pricing["round_total"])
+                name = p.get("name")
+            else:
+                r = calc_price(g("weight", "0"), g("purity", "22K"), g("mtype", "percent"), g("mval", "0"), pricing["gst"], pricing["round_total"])
+                name = g("name", "Item")
+            return self.send(200, manychat(render_price(name, r, pricing), ch))
+        except (ValueError, KeyError) as e:
+            return self.err(400, str(e))
+
+    # ---- authenticated api
+    def api(self, method, ep, q):
+        if ep == "/logout" and method == "POST":
+            t = self.cookie()
+            with lock:
+                sessions.pop(t, None)
+            return self.send(200, {"ok": True}, extra=[("Set-Cookie", "ssa=; Path=/admin; Max-Age=0")])
+        if ep == "/status" and method == "GET":
+            with lock:
+                rows = [feed["rows"][i] for i in feed["order"] if i in feed["rows"]]
+                st = {"ok": feed["ok"], "age": round(time.time() - feed["ts"], 1) if feed["ts"] else None, "err": feed["err"]}
+            s = get_settings()
+            return self.send(200, {"feed": st, "rows": rows, "derived": derived(), "version": VERSION, "feed_url": FEED_URL,
+                                   "github_token_set": bool(s["github_token"]), "github_repo": s["github_repo"],
+                                   "push": jload("push_meta.json", None), "time": int(time.time())})
+        if ep == "/history" and method == "GET":
+            key = (q.get("k") or ["j22"])[0]
+            rng = (q.get("range") or ["1d"])[0]
+            if key not in SERIES:
+                raise ValueError("galat series")
+            rows = history(key, rng)
+            step = max(1, len(rows) // 600)
+            pts = [[t, v] for t, v in rows[::step]]
+            if rows and (not pts or pts[-1][0] != rows[-1][0]):
+                pts.append([rows[-1][0], rows[-1][1]])
+            vs = [v for _, v in rows]
+            return self.send(200, {"points": pts, "count": len(rows),
+                                   "min": min(vs) if vs else None, "max": max(vs) if vs else None,
+                                   "first": vs[0] if vs else None, "last": vs[-1] if vs else None})
+        if ep == "/history.csv" and method == "GET":
+            rng = (q.get("range") or ["7d"])[0]
+            out = io.StringIO()
+            w = csv.writer(out)
+            w.writerow(["time"] + SERIES)
+            c = db()
+            rows = c.execute("SELECT ts,k,v FROM h WHERE ts>=? ORDER BY ts", (int(time.time()) - RANGES.get(rng, 604800),)).fetchall()
+            c.close()
+            by = {}
+            for ts, k, v in rows:
+                by.setdefault(ts, {})[k] = v
+            for ts in sorted(by):
+                w.writerow([datetime.fromtimestamp(ts, IST).strftime("%Y-%m-%d %H:%M:%S")] + [by[ts].get(k, "") for k in SERIES])
+            return self.send(200, out.getvalue().encode("utf-8"), "text/csv; charset=utf-8",
+                             [("Content-Disposition", "attachment; filename=rates-history-%s.csv" % rng)])
+        if ep == "/config":
+            if method == "GET":
+                return self.send(200, {"config": load_config(), "push": jload("push_meta.json", None)})
+            if method == "PUT":
+                b = self.body()
+                commit = save_config(b.get("config"), bool(b.get("push")), str(b.get("message", ""))[:100])
+                return self.send(200, {"ok": True, "commit": commit})
+        if ep == "/config/reload" and method == "POST":
+            cfg, _ = gh_get_config()
+            jsave(CONFIG_FILE, cfg)
+            return self.send(200, {"config": cfg})
+        if ep == "/config/versions" and method == "GET":
+            return self.send(200, {"versions": sorted(os.listdir(os.path.join(DATA, "versions")), reverse=True)[:40]})
+        if ep == "/config/restore" and method == "POST":
+            n = str(self.body().get("name", ""))
+            if not re.match(r"^config-\d{8}-\d{6}\.json$", n):
+                raise ValueError("galat naam")
+            with open(os.path.join(DATA, "versions", n), encoding="utf-8") as f:
+                return self.send(200, {"config": json.load(f)})
+        if ep == "/pricing":
+            if method == "GET":
+                return self.send(200, get_pricing())
+            if method == "PUT":
+                b = self.body()
+                p = get_pricing()
+                for k in ("gst", "round_total"):
+                    if k in b:
+                        v = float(b[k])
+                        if not (0 <= v <= 100): raise ValueError(k + " galat")
+                        p[k] = v
+                if "bold_digits" in b: p["bold_digits"] = bool(b["bold_digits"])
+                if "template" in b:
+                    if not isinstance(b["template"], str) or not b["template"].strip() or len(b["template"]) > 1500:
+                        raise ValueError("template 1-1500 akshar")
+                    p["template"] = b["template"]
+                if "products" in b:
+                    prods = []
+                    for x in b["products"][:200]:
+                        pid = re.sub(r"[^A-Za-z0-9_-]", "", str(x.get("id", "")))[:20]
+                        if not pid: raise ValueError("har product ka ID chahiye")
+                        if str(x.get("purity", "")).upper() not in PURITY_KEY: raise ValueError("purity 24K/22K/18K/SILVER")
+                        if x.get("making_type") not in ("percent", "per_gram", "flat"): raise ValueError("making type galat")
+                        prods.append({"id": pid, "name": str(x.get("name", ""))[:80], "weight": float(x.get("weight", 0)),
+                                      "purity": str(x["purity"]).upper(), "making_type": x["making_type"],
+                                      "making_value": float(x.get("making_value", 0)), "note": str(x.get("note", ""))[:120]})
+                    if len({x["id"] for x in prods}) != len(prods): raise ValueError("product ID duplicate hai")
+                    p["products"] = prods
+                jsave("pricing.json", p)
+                return self.send(200, {"ok": True})
+        if ep == "/calc" and method == "POST":
+            b = self.body()
+            p = get_pricing()
+            r = calc_price(b.get("weight", 0), b.get("purity", "22K"), b.get("making_type", "percent"), b.get("making_value", 0), b.get("gst", p["gst"]), p["round_total"])
+            r["text"] = render_price(b.get("name") or "Item", r, p)
+            return self.send(200, r)
+        if ep == "/pricing/preview" and method == "POST":
+            b = self.body()
+            p = get_pricing()
+            p["template"] = str(b.get("template", p["template"]))
+            p["bold_digits"] = bool(b.get("bold_digits", p["bold_digits"]))
+            r = calc_price(b.get("weight", 10), b.get("purity", "22K"), b.get("making_type", "percent"), b.get("making_value", 10), b.get("gst", p["gst"]), p["round_total"])
+            return self.send(200, {"text": render_price("Sample Item", r, p)})
+        if ep == "/reply":
+            if method == "GET":
+                return self.send(200, get_reply())
+            if method == "PUT":
+                t = self.body().get("template")
+                if not isinstance(t, str) or not t.strip() or len(t) > 1500:
+                    raise ValueError("message 1-1500 akshar ka hona chahiye")
+                jsave("reply.json", {"template": t})
+                return self.send(200, {"ok": True})
+        if ep == "/reply/preview" and method == "POST":
+            return self.send(200, {"text": render_reply(str(self.body().get("template", "")))})
+        if ep == "/settings":
+            s = get_settings()
+            if method == "GET":
+                return self.send(200, {"api_key": s["api_key"], "github_token_set": bool(s["github_token"]),
+                                       "github_repo": s["github_repo"], "github_branch": s["github_branch"]})
+            if method == "PUT":
+                b = self.body()
+                if "github_token" in b:
+                    s["github_token"] = str(b["github_token"]).strip()
+                if "github_repo" in b:
+                    if not re.match(r"^[\w.-]+/[\w.-]+$", str(b["github_repo"])): raise ValueError("repo owner/name ho")
+                    s["github_repo"] = b["github_repo"]
+                if "github_branch" in b:
+                    if not re.match(r"^[\w./-]+$", str(b["github_branch"])): raise ValueError("branch galat")
+                    s["github_branch"] = b["github_branch"]
+                if b.get("regen_api_key"):
+                    s["api_key"] = secrets.token_hex(8)
+                save_settings(s)
+                return self.send(200, {"ok": True, "api_key": s["api_key"]})
+        if ep == "/github/test" and method == "POST":
+            s = get_settings()
+            if not s["github_token"]:
+                raise RuntimeError("token set nahi hai")
+            j = gh_request("GET", "/repos/{repo}", s["github_token"])
+            perm = (j.get("permissions") or {})
+            return self.send(200, {"ok": True, "repo": j.get("full_name"), "push": bool(perm.get("push"))})
+        if ep == "/password" and method == "POST":
+            b = self.body()
+            if not check_pw(str(b.get("old", ""))):
+                raise ValueError("purani password galat hai")
+            n = str(b.get("new", ""))
+            if len(n) < 8:
+                raise ValueError("nayi password kam se kam 8 akshar ki ho")
+            jsave("auth.json", hash_pw(n), private=True)
+            with lock:
+                sessions.clear()
+            return self.send(200, {"ok": True})
+        return self.err(404, "not found")
+
+def main():
+    threading.Thread(target=feed_loop, daemon=True).start()
+    threading.Thread(target=record_loop, daemon=True).start()
+    srv = ThreadingHTTPServer((HOST, PORT), H)
+    srv.daemon_threads = True
+    print("[ssadmin] v%s chalu: %s:%d data=%s" % (VERSION, HOST, PORT, DATA), flush=True)
+    srv.serve_forever()
+
+if __name__ == "__main__":
+    main()

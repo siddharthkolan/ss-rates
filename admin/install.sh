@@ -1,0 +1,36 @@
+#!/bin/bash
+# VPS par root se chalao:  ADMIN_PASSWORD='...' bash install.sh   (dobara chalane par sirf code update hota hai)
+set -e
+BASE=https://raw.githubusercontent.com/siddharthkolan/ss-rates/main/admin
+mkdir -p /opt/ssadmin/data
+cd /opt/ssadmin
+id ssadmin >/dev/null 2>&1 || useradd -r -s /usr/sbin/nologin ssadmin
+curl -fsSL "$BASE/ssadmin.py?x=$(date +%s)" -o ssadmin.py
+curl -fsSL "$BASE/admin.html?x=$(date +%s)" -o admin.html
+python3 -m py_compile ssadmin.py
+chown -R ssadmin:ssadmin /opt/ssadmin
+chmod 755 /opt/ssadmin /opt/ssadmin/data
+cat > /etc/systemd/system/ssadmin.service <<'EOF'
+[Unit]
+Description=SS Jewellers admin panel
+After=network-online.target
+[Service]
+User=ssadmin
+WorkingDirectory=/opt/ssadmin
+EnvironmentFile=-/opt/ssadmin/env
+ExecStart=/usr/bin/python3 /opt/ssadmin/ssadmin.py
+Restart=always
+RestartSec=3
+[Install]
+WantedBy=multi-user.target
+EOF
+if [ -n "$ADMIN_PASSWORD" ] && [ ! -f data/auth.json ]; then
+  printf 'ADMIN_PASSWORD=%s\n' "$ADMIN_PASSWORD" > env; chown root:ssadmin env; chmod 640 env
+fi
+systemctl daemon-reload
+systemctl enable ssadmin >/dev/null 2>&1
+systemctl restart ssadmin
+sleep 3
+rm -f env
+systemctl is-active ssadmin
+curl -s http://127.0.0.1:8090/admin/healthz; echo

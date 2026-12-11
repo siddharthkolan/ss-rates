@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="hi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SS Jewellers - Admin</title>
+<style>
+:root{--bg:#13110c;--card:#1d1a12;--card2:#26221a;--line:#3a3426;--gold:#d9aa3c;--gold2:#f2cf75;--tx:#f3ecdb;--mu:#a69e88;--ok:#4cc38a;--bad:#ef6a5b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+a{color:var(--gold2)}h2{margin:0 0 12px;font-size:18px;color:var(--gold2)}h3{margin:18px 0 8px;font-size:15px;color:var(--gold)}
+header{position:sticky;top:0;z-index:5;background:#0e0c08;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header b{color:var(--gold2);font-size:16px}nav{display:flex;gap:4px;overflow-x:auto;flex:1}
+nav button{background:none;border:0;color:var(--mu);padding:8px 12px;border-radius:8px;cursor:pointer;font:inherit;white-space:nowrap}
+nav button.on{background:var(--card2);color:var(--gold2)}
+main{max-width:1000px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.big{font-size:26px;font-weight:700;color:var(--gold2)}.sm{font-size:12px;color:var(--mu)}
+label{display:block;font-size:12px;color:var(--mu);margin:8px 0 3px}
+input,select,textarea{width:100%;background:#120f0a;border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:9px 10px;font:inherit}
+input[type=checkbox]{width:auto;transform:scale(1.2);margin-right:6px}
+textarea{min-height:110px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:13px}
+.row{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));align-items:end}
+button.b{background:var(--gold);color:#201807;border:0;border-radius:8px;padding:9px 14px;font:inherit;font-weight:600;cursor:pointer}
+button.b.g{background:var(--card2);color:var(--tx);border:1px solid var(--line)}button.b.r{background:#3a1d19;color:#ffb3a8;border:1px solid #6b2f27}
+button.b:disabled{opacity:.5;cursor:wait}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mu);font-weight:500}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px}.pill.ok{background:#14382a;color:var(--ok)}.pill.bad{background:#3b1c18;color:var(--bad)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0e0c08;border:1px solid var(--gold);padding:10px 16px;border-radius:10px;z-index:20;max-width:92%}
+.toast.err{border-color:var(--bad);color:#ffb3a8}
+.bar{position:sticky;bottom:0;background:#0e0c08ee;border-top:1px solid var(--line);padding:10px 16px;display:flex;gap:10px;flex-wrap:wrap;margin:0 -16px -16px}
+pre.msg{white-space:pre-wrap;background:#120f0a;border:1px solid var(--line);border-radius:10px;padding:12px;font:14px/1.5 system-ui,sans-serif;margin:0}
+.sub{border:1px dashed var(--line);border-radius:10px;padding:10px;margin:8px 0}
+#login{max-width:340px;margin:12vh auto;padding:0 16px}
+canvas{width:100%;height:280px;background:#120f0a;border-radius:10px;border:1px solid var(--line)}
+.tabs2{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.tabs2 button{padding:6px 11px}
+</style></head><body>
+<div id="login" hidden><div class="card"><h2>SS Jewellers Admin</h2>
+<label>Password</label><input type="password" id="lp" autocomplete="current-password">
+<div style="margin-top:12px"><button class="b" id="lb">Login</button></div></div></div>
+<div id="app" hidden>
+<header><b>SS Admin</b><nav id="nav"></nav></header>
+<main id="view"></main></div>
+<script>
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const fmt=(n,d=0)=>n==null?"-":Number(n).toLocaleString("en-IN",{maximumFractionDigits:d,minimumFractionDigits:d});
+let timer=null,tab="dash",STATUS=null;
+function toast(m,err){const t=document.createElement("div");t.className="toast"+(err?" err":"");t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),err?6000:2800)}
+async function api(p,o={}){const x={method:o.method||"GET",headers:{"X-SSA":"1"},credentials:"same-origin"};
+ if(o.body!==undefined){x.headers["Content-Type"]="application/json";x.body=JSON.stringify(o.body)}
+ const r=await fetch("/admin/api"+p,x);
+ if(r.status===401&&p!=="/login"){showLogin();throw new Error("login")}
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||("error "+r.status));return j}
+function showLogin(){clearInterval(timer);$("#app").hidden=true;$("#login").hidden=false;$("#lp").focus()}
+$("#lb").onclick=async()=>{try{await api("/login",{method:"POST",body:{password:$("#lp").value}});$("#lp").value="";start()}catch(e){toast(e.message,1)}};
+$("#lp").onkeydown=e=>{if(e.key==="Enter")$("#lb").click()};
+const TABS=[["dash","Dashboard"],["hist","History"],["cfg","App settings"],["price","Price calculator"],["reply","Reply text"],["acct","Account"]];
+function start(){$("#login").hidden=true;$("#app").hidden=false;
+ $("#nav").innerHTML=TABS.map(t=>`<button data-t="${t[0]}">${t[1]}</button>`).join("");
+ $("#nav").onclick=e=>{const b=e.target.closest("button");if(b)go(b.dataset.t)};go(tab)}
+function go(t){tab=t;clearInterval(timer);document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
+ ({dash:vDash,hist:vHist,cfg:vCfg,price:vPrice,reply:vReply,acct:vAcct})[t]().catch(e=>{if(e.message!=="login")toast(e.message,1)})}
+
+/* ---------- Dashboard ---------- */
+async function vDash(){
+ const draw=async()=>{const s=await api("/status");STATUS=s;const d=s.derived;
+  const card=(t,v,u)=>`<div class="card"><div class="sm">${t}</div><div class="big">${v==null?"-":"₹"+fmt(v)}</div><div class="sm">${u}</div></div>`;
+  $("#view").innerHTML=`<div class="card"><span class="pill ${s.feed.ok?"ok":"bad"}">${s.feed.ok?"Feed live":"Feed band"}</span>
+  <span class="sm"> &nbsp;${s.feed.age!=null?"aakhri update "+s.feed.age+"s pehle":""} ${esc(s.feed.err)}</span>
+  <div class="sm" style="margin-top:6px">Feed: ${esc(s.feed_url)}</div></div>
+  <div class="grid">${card("Sona 24K",d.g24,"per 10 gram")}${card("Jewellery 22K",d.j22,"per 10 gram (₹100 round)")}${card("Jewellery 18K",d.j18,"per 10 gram (₹100 round)")}${card("Chandi",d.silver,"per kg")}</div>
+  <div class="card"><h2>Saari feed rows</h2><div style="overflow-x:auto"><table><tr><th>ID</th><th>Naam</th><th>Buy</th><th>Sell</th><th>High</th><th>Low</th></tr>
+  ${s.rows.map(r=>`<tr><td>${r.id}</td><td>${esc(r.name)}</td><td class=n>${fmt(r.buy,2)}</td><td class=n>${fmt(r.sell,2)}</td><td class=n>${fmt(r.high,2)}</td><td class=n>${fmt(r.low,2)}</td></tr>`).join("")}</table></div></div>`};
+ await draw();timer=setInterval(()=>draw().catch(()=>{}),5000)}
+
+/* ---------- History ---------- */
+const SER={j22:"Jewellery 22K (10g)",j18:"Jewellery 18K (10g)",g24:"Sona 24K (10g)",silver:"Chandi (kg)",gold_usd:"Gold $/oz",silver_usd:"Silver $/oz",inr:"USD-INR"};
+let hk="j22",hr="1d";
+async function vHist(){
+ $("#view").innerHTML=`<div class="card"><h2>Rate history</h2><div class="row"><div><label>Kaunsa rate</label><select id="hk">${Object.entries(SER).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
+ <div><label>Samay</label><select id="hr"><option value="1d">Aaj / 24 ghante</option><option value="7d">7 din</option><option value="30d">30 din</option><option value="90d">90 din</option><option value="365d">1 saal</option></select></div>
+ <div><a class="b" id="csv" href="#"><button class="b g" type="button">CSV download</button></a></div></div>
+ <div id="hs" class="sm" style="margin:10px 0"></div><canvas id="cv" width="900" height="280"></canvas>
+ <div class="sm" style="margin-top:8px">History har 1 minute par jama hoti hai (jab feed live ho).</div></div>`;
+ $("#hk").value=hk;$("#hr").value=hr;
+ const load=async()=>{hk=$("#hk").value;hr=$("#hr").value;$("#csv").href="/admin/api/history.csv?range="+hr;
+  const j=await api("/history?k="+hk+"&range="+hr);
+  $("#hs").innerHTML=j.count?`Points: ${j.count} · Pehla: <b>${fmt(j.first,2)}</b> · Aakhri: <b>${fmt(j.last,2)}</b> · Sabse kam: ${fmt(j.min,2)} · Sabse zyada: ${fmt(j.max,2)}`:"Abhi data nahi (1-2 minute baad aayega).";
+  chart($("#cv"),j.points)};
+ $("#hk").onchange=load;$("#hr").onchange=load;await load()}
+function chart(cv,pts){const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*dpr;cv.height=h*dpr;
+ const g=cv.getContext("2d");g.scale(dpr,dpr);g.clearRect(0,0,w,h);if(pts.length<2){g.fillStyle="#a69e88";g.fillText("Data kam hai",14,24);return}
+ const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);let a=Math.min(...ys),b=Math.max(...ys);if(a===b){a-=1;b+=1}const pad=(b-a)*.08;a-=pad;b+=pad;
+ const L=64,R=12,T=12,B=26,X=t=>L+(t-xs[0])/(xs[xs.length-1]-xs[0]||1)*(w-L-R),Y=v=>T+(1-(v-a)/(b-a))*(h-T-B);
+ g.strokeStyle="#3a3426";g.fillStyle="#a69e88";g.font="11px system-ui";
+ for(let i=0;i<=4;i++){const v=a+(b-a)*i/4,y=Y(v);g.beginPath();g.moveTo(L,y);g.lineTo(w-R,y);g.stroke();g.fillText(fmt(v,v<1000?2:0),4,y+4)}
+ const span=xs[xs.length-1]-xs[0];for(let i=0;i<=4;i++){const t=xs[0]+span*i/4,d=new Date(t*1000);g.fillText(span>172800?d.toLocaleDateString("en-IN",{day:"2-digit",month:"short"}):d.toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"}),L+(w-L-R)*i/4-14,h-8)}
+ g.strokeStyle="#d9aa3c";g.lineWidth=2;g.beginPath();pts.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])));g.stroke()}
+
+/* ---------- App settings ---------- */
+let C=null,CF=null;
+const getp=(o,p)=>p.split(".").reduce((x,k)=>x==null?x:x[k],o);
+function setp(o,p,v){const k=p.split(".");let x=o;for(let i=0;i<k.length-1;i++){if(x[k[i]]==null||typeof x[k[i]]!=="object")x[k[i]]={};x=x[k[i]]}x[k[k.length-1]]=v}
+function fld(p,label,type="text"){const v=getp(C,p);
+ if(type==="bool")return `<label><input type="checkbox" data-p="${p}" data-ty="bool" ${v?"checked":""}> ${label}</label>`;
+ return `<div><label>${label}</label><input data-p="${p}" data-ty="${type}" value="${esc(v??"")}"></div>`}
+function jwEditor(base){const cards=getp(C,base)||[];
+ return cards.map((cd,ci)=>`<div class="sub"><div class="row"><div><label>Card title</label><input data-p="${base}.${ci}.title" value="${esc(cd.title)}"></div>
+ <div><label>GST % (hatane ke liye)</label><input data-p="${base}.${ci}.gst" data-ty="num" value="${esc(cd.gst)}"></div>
+ <div><button class="b r" data-del="${base}.${ci}">Card hatao</button></div></div>
+ ${(cd.items||[]).map((it,ii)=>`<div class="row" style="margin-top:6px"><div><label>Feed row</label>${srcSel(`${base}.${ci}.items.${ii}.src`,it.src)}</div>
+ <div><label>Label</label><input data-p="${base}.${ci}.items.${ii}.label" value="${esc(it.label)}"></div>
+ <div><label>Factor</label><input data-p="${base}.${ci}.items.${ii}.factor" data-ty="num" value="${esc(it.factor)}"></div>
+ <div><label>Unit</label><select data-p="${base}.${ci}.items.${ii}.unit"><option ${it.unit==="10g"?"selected":""}>10g</option><option ${it.unit==="kg"?"selected":""}>kg</option></select></div>
+ <div><label>Round-off (₹)</label><input data-p="${base}.${ci}.items.${ii}.round" data-ty="numopt" value="${esc(it.round??"")}" placeholder="1"></div>
+ <div><button class="b g" data-del="${base}.${ci}.items.${ii}">Hatao</button></div></div>`).join("")}
+ <div style="margin-top:8px"><button class="b g" data-add="${base}.${ci}.items">+ Item</button></div></div>`).join("")+
+ `<button class="b g" data-addcard="${base}">+ Naya card</button>`}
+function srcSel(p,cur){const rows=(STATUS&&STATUS.rows)||[];const opts=rows.map(r=>`<option value="${r.id}" ${r.id===cur?"selected":""}>${r.id} · ${esc(r.name)}</option>`).join("");
+ return `<select data-p="${p}">${rows.some(r=>r.id===cur)?"":`<option value="${esc(cur)}" selected>${esc(cur)} (feed mein nahi)</option>`}${opts}</select>`}
+function idsFld(p,label){return `<div><label>${label}</label><input data-p="${p}" data-ty="ids" value="${esc((getp(C,p)||[]).join(", "))}"></div>`}
+async function vCfg(preset){
+ STATUS=await api("/status");const r=preset?{config:preset,push:null}:await api("/config");C=r.config;CF=JSON.stringify(C);
+ const sec=(t,h)=>`<div class="card"><h2>${t}</h2>${h}</div>`;
+ const links=["channel","instagram","location","call","chat"].map(k=>C.links&&C.links[k]?`<div class="sub"><div class="row">${fld("links."+k+".show",k+" dikhao","bool")}${fld("links."+k+".label","Label")}</div>${fld("links."+k+".url","URL (https://... ya tel:+91...)")}</div>`:"").join("");
+ $("#view").innerHTML=`<div class="sm" style="margin-bottom:10px">Yahan se app, TV aur laptop board ki settings badalti hain. <b>Push</b> karne par GitHub par jaati hain aur sab apps 1-5 minute mein naya le leti hain.${r.push?` · Aakhri push: ${new Date(r.push.time*1000).toLocaleString("en-IN")} (${r.push.commit})`:""}</div>
+ ${sec("Shop",`<div class="row">${fld("shopName","Shop naam")}${fld("subtitle","Subtitle")}</div>`)}
+ ${sec("Banner",`${fld("banner.show","Banner dikhao","bool")}<div class="row">${fld("banner.text","Text")}${fld("banner.color","Color (#a67a22)")}</div>`)}
+ ${sec("Ticker (chalti patti)",`${fld("ticker.show","Ticker dikhao","bool")}${fld("ticker.text","Text")}`)}
+ ${sec("Notification (popup)",`${fld("notification.show","Notification dikhao","bool")}<div class="row">${fld("notification.id","ID (naya ID = sab ko dobara dikhega)")}${fld("notification.title","Title")}</div>${fld("notification.text","Text")}`)}
+ ${sec("Links / buttons",links)}
+ ${sec("Phone / laptop: rates ka layout",`<div class="row">${idsFld("leftIds","Left (bade) rates ki IDs")}${idsFld("hideIds","Chhupane wali IDs")}</div><div class="sm">Feed ki IDs Dashboard tab mein dikhti hain.</div>`)}
+ ${sec("Phone / laptop: Jewellery rate cards",jwEditor("jewellery"))}
+ ${sec("TV: layout",`${fld("tv.jwRows","Jewellery rows line-style","bool")}<div class="row">${idsFld("tv.leftIds","Left IDs")}${idsFld("tv.hideIds","Chhupane wali IDs")}</div>`)}
+ ${sec("TV: Jewellery rate cards",jwEditor("tv.jewellery"))}
+ ${sec("Theme",`<div class="row">${fld("theme.fontScale","Font size (1 = normal)","num")}</div>`)}
+ <div class="card"><h2>Poori JSON (advanced)</h2><textarea id="raw" style="min-height:220px"></textarea><div style="margin-top:8px"><button class="b g" id="rawapply">JSON apply karo</button></div></div>
+ <div class="card"><h2>Purane versions</h2><select id="vers"></select> <button class="b g" id="vrest" style="margin-top:8px">Ye version kholo</button></div>
+ <div class="bar"><button class="b g" id="sv">Sirf save (server)</button><button class="b" id="sp">Save + App par push</button><button class="b g" id="rl">GitHub se dobara lao</button></div>`;
+ const raw=()=>{$("#raw").value=JSON.stringify(C,null,2)};raw();
+ api("/config/versions").then(v=>{$("#vers").innerHTML=v.versions.map(n=>`<option>${n}</option>`).join("")});
+ const view=$("#view");
+ view.onchange=view.oninput=e=>{const t=e.target;if(!t.dataset||!t.dataset.p)return;let v=t.value;const ty=t.dataset.ty;
+  if(ty==="bool")v=t.checked;else if(ty==="num"){v=parseFloat(v);if(isNaN(v))return}else if(ty==="numopt"){if(v==="")v=undefined;else{v=parseFloat(v);if(isNaN(v))return}}
+  else if(ty==="ids")v=v.split(/[ ,]+/).filter(Boolean);
+  if(v===undefined){const k=t.dataset.p.split(".");const last=k.pop();const o=getp(C,k.join("."));if(o)delete o[last]}else setp(C,t.dataset.p,v);raw()};
+ view.onclick=e=>{const b=e.target.closest("button");if(!b)return;
+  const del=b.dataset.del,add=b.dataset.add,ac=b.dataset.addcard;
+  if(del){const k=del.split(".");const i=+k.pop();getp(C,k.join(".")).splice(i,1);vCfgRerender()}
+  else if(add){getp(C,add).push({src:"5874",label:"NEW",factor:1,unit:"10g",round:100});vCfgRerender()}
+  else if(ac){if(!getp(C,ac))setp(C,ac,[]);getp(C,ac).push({title:"NEW",gst:3,items:[{src:"5874",label:"22 KT",factor:0.92,unit:"10g",round:100}]});vCfgRerender()}};
+ const vCfgRerender=()=>{const y=scrollY;vCfg(C).then(()=>scrollTo(0,y))};
+ $("#rawapply").onclick=()=>{try{C=JSON.parse($("#raw").value);vCfg(C)}catch(e){toast("JSON galat: "+e.message,1)}};
+ $("#vrest").onclick=async()=>{const n=$("#vers").value;if(!n)return;const j=await api("/config/restore",{method:"POST",body:{name:n}});vCfg(j.config);toast("Version khul gaya, ab save/push karo")};
+ $("#rl").onclick=async()=>{if(!confirm("GitHub wali config se badal doon? (yahan ke unsaved badlav jayenge)"))return;try{const j=await api("/config/reload",{method:"POST"});vCfg(j.config);toast("GitHub se aa gayi")}catch(e){toast(e.message,1)}};
+ const doSave=async push=>{const bs=document.querySelectorAll(".bar button");bs.forEach(b=>b.disabled=true);
+  try{const j=await api("/config",{method:"PUT",body:{config:C,push,message:"Admin panel se config update"}});toast(push?"Push ho gaya ("+j.commit+"). Apps 1-5 min mein naya lenge.":"Save ho gaya (app par abhi nahi gaya)");CF=JSON.stringify(C)}
+  catch(e){toast(e.message,1)}bs.forEach(b=>b.disabled=false)};
+ $("#sv").onclick=()=>doSave(false);$("#sp").onclick=()=>{if(confirm("Ye badlav app, TV aur laptop board par chalu ho jayenge. Push karun?"))doSave(true)}}
+/* ---------- Price calculator ---------- */
+let PR=null;
+async function vPrice(){PR=await api("/pricing");const st=await api("/status");STATUS=st;const key=(await api("/settings")).api_key;
+ const rateNote=`24K ₹${fmt(st.derived.g24)} · 22K ₹${fmt(st.derived.j22)} · 18K ₹${fmt(st.derived.j18)} (10 gram) · Chandi ₹${fmt(st.derived.silver)}/kg`;
+ $("#view").innerHTML=`<div class="card"><h2>Calculator</h2><div class="sm">Live rate: ${rateNote}</div>
+ <div class="row"><div><label>Weight (gram)</label><input id="cw" type="number" step="0.01" value="10"></div>
+ <div><label>Purity</label><select id="cp"><option>22K</option><option>18K</option><option>24K</option><option>SILVER</option></select></div>
+ <div><label>Making type</label><select id="ct"><option value="percent">% (rate par)</option><option value="per_gram">₹ per gram</option><option value="flat">Flat ₹</option></select></div>
+ <div><label>Making value</label><input id="cm" type="number" step="0.01" value="10"></div></div>
+ <div class="row" style="margin-top:10px"><div><button class="b" id="cgo">Calculate</button></div></div><div id="cres" style="margin-top:12px"></div></div>
+ <div class="card"><h2>Reel / product list</h2><div class="sm">Har product ka ID banao (jaise R1). ManyChat mein External Request ka link niche dikhta hai.</div><div id="plist"></div>
+ <div style="margin-top:10px"><button class="b g" id="padd">+ Naya product</button></div></div>
+ <div class="card"><h2>Settings aur message</h2><div class="row"><div><label>GST %</label><input id="pg" type="number" step="0.1" value="${PR.gst}"></div>
+ <div><label>Total round (₹ ke nearest)</label><input id="pr" type="number" value="${PR.round_total}"></div>
+ <div><label><input type="checkbox" id="pb" ${PR.bold_digits?"checked":""}> Bold digits</label></div></div>
+ <label>Customer ko jaane wala message</label><textarea id="pt">${esc(PR.template)}</textarea>
+ <div class="sm">Placeholders: {name} {weight} {purity} {rate_g} {metal} {making} {making_label} {gst_pct} {gst} {total} {date}</div>
+ <div style="margin-top:8px"><button class="b g" id="ppv">Preview</button> <button class="b" id="psv">Sab save karo</button></div><pre class="msg" id="ppre" style="margin-top:10px" hidden></pre></div>`;
+ const link=id=>`${location.origin}/price?key=${key}&id=${encodeURIComponent(id)}&ch=instagram`;
+ const drawList=()=>{$("#plist").innerHTML=PR.products.length?PR.products.map((p,i)=>`<div class="sub"><div class="row">
+  <div><label>ID</label><input data-i="${i}" data-k="id" value="${esc(p.id)}"></div><div><label>Naam</label><input data-i="${i}" data-k="name" value="${esc(p.name)}"></div>
+  <div><label>Weight (g)</label><input type="number" step="0.01" data-i="${i}" data-k="weight" value="${p.weight}"></div>
+  <div><label>Purity</label><select data-i="${i}" data-k="purity">${["24K","22K","18K","SILVER"].map(x=>`<option ${x===p.purity?"selected":""}>${x}</option>`).join("")}</select></div>
+  <div><label>Making type</label><select data-i="${i}" data-k="making_type"><option value="percent" ${p.making_type==="percent"?"selected":""}>%</option><option value="per_gram" ${p.making_type==="per_gram"?"selected":""}>₹/gram</option><option value="flat" ${p.making_type==="flat"?"selected":""}>Flat ₹</option></select></div>
+  <div><label>Making value</label><input type="number" step="0.01" data-i="${i}" data-k="making_value" value="${p.making_value}"></div>
+  <div><button class="b r" data-pd="${i}">Hatao</button></div></div>
+  <div class="sm" style="margin-top:6px;word-break:break-all">ManyChat URL: <code>${esc(link(p.id))}</code> <button class="b g" data-cp="${i}">Copy</button></div></div>`).join(""):`<div class="sm">Abhi koi product nahi.</div>`};
+ drawList();
+ $("#plist").oninput=$("#plist").onchange=e=>{const t=e.target;if(t.dataset.i==null)return;const p=PR.products[+t.dataset.i];const k=t.dataset.k;
+  p[k]=["weight","making_value"].includes(k)?parseFloat(t.value)||0:t.value};
+ $("#plist").onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.pd!=null){PR.products.splice(+b.dataset.pd,1);drawList()}
+  if(b.dataset.cp!=null){navigator.clipboard.writeText(link(PR.products[+b.dataset.cp].id)).then(()=>toast("Copy ho gaya"))}};
+ $("#padd").onclick=()=>{PR.products.push({id:"R"+(PR.products.length+1),name:"",weight:10,purity:"22K",making_type:"percent",making_value:10,note:""});drawList()};
+ $("#cgo").onclick=async()=>{try{const r=await api("/calc",{method:"POST",body:{weight:$("#cw").value,purity:$("#cp").value,making_type:$("#ct").value,making_value:$("#cm").value}});
+  $("#cres").innerHTML=`<table><tr><td>Rate / gram</td><td class=n>₹${fmt(r.rate_g,2)}</td></tr><tr><td>Sone ki keemat</td><td class=n>₹${fmt(r.metal)}</td></tr><tr><td>Making (${esc(r.making_label)})</td><td class=n>₹${fmt(r.making)}</td></tr>
+  <tr><td>GST ${r.gst_pct}%</td><td class=n>₹${fmt(r.gst)}</td></tr><tr><th>Total</th><th class=n>₹${fmt(r.total_rounded)}</th></tr></table><pre class="msg" style="margin-top:10px">${esc(r.text)}</pre>`}catch(e){toast(e.message,1)}};
+ const body=()=>({gst:$("#pg").value,round_total:$("#pr").value,bold_digits:$("#pb").checked,template:$("#pt").value,products:PR.products});
+ $("#ppv").onclick=async()=>{try{const j=await api("/pricing/preview",{method:"POST",body:{template:$("#pt").value,bold_digits:$("#pb").checked,gst:$("#pg").value}});$("#ppre").hidden=false;$("#ppre").textContent=j.text}catch(e){toast(e.message,1)}};
+ $("#psv").onclick=async()=>{try{await api("/pricing",{method:"PUT",body:body()});toast("Save ho gaya")}catch(e){toast(e.message,1)}}}
+
+/* ---------- Reply text ---------- */
+async function vReply(){const r=await api("/reply");
+ $("#view").innerHTML=`<div class="card"><h2>Instagram / WhatsApp "rate" reply</h2><div class="sm">Jab customer rate maangta hai to ye message jaata hai. Placeholders: {date} {g24} {j22} {j18} {silver}. Digits apne aap bold ho jaate hain.</div>
+ <textarea id="rt" style="min-height:240px">${esc(r.template)}</textarea>
+ <div style="margin-top:8px"><button class="b g" id="rpv">Preview</button> <button class="b" id="rsv">Save</button></div><pre class="msg" id="rpre" style="margin-top:10px" hidden></pre></div>`;
+ $("#rpv").onclick=async()=>{try{const j=await api("/reply/preview",{method:"POST",body:{template:$("#rt").value}});$("#rpre").hidden=false;$("#rpre").textContent=j.text}catch(e){toast(e.message,1)}};
+ $("#rsv").onclick=async()=>{try{await api("/reply",{method:"PUT",body:{template:$("#rt").value}});toast("Save ho gaya, agle reply se chalu")}catch(e){toast(e.message,1)}}}
+
+/* ---------- Account ---------- */
+async function vAcct(){const s=await api("/settings"),st=await api("/status");
+ $("#view").innerHTML=`<div class="card"><h2>GitHub (app par push ke liye)</h2><div class="sm">Token ek baar yahan paste karo (fine-grained token, sirf <b>${esc(s.github_repo)}</b> repo, Contents: Read and write). Wo sirf server par rehta hai.</div>
+ <div class="row"><div><label>Token ${s.github_token_set?"(set hai - badalne ke liye naya daalo)":"(abhi set nahi)"}</label><input type="password" id="gt" autocomplete="off"></div>
+ <div><label>Repo</label><input id="gr" value="${esc(s.github_repo)}"></div><div><label>Branch</label><input id="gb" value="${esc(s.github_branch)}"></div></div>
+ <div style="margin-top:10px"><button class="b" id="gsv">Save</button> <button class="b g" id="gts">Connection test</button></div></div>
+ <div class="card"><h2>ManyChat API key</h2><div class="sm">/price link mein ye key lagti hai.</div><code>${esc(s.api_key)}</code><div style="margin-top:8px"><button class="b r" id="rk">Nayi key banao</button></div></div>
+ <div class="card"><h2>Password badlo</h2><div class="row"><div><label>Purani</label><input type="password" id="op"></div><div><label>Nayi (8+ akshar)</label><input type="password" id="np"></div></div>
+ <div style="margin-top:10px"><button class="b" id="pw">Badlo</button></div></div>
+ <div class="card"><div class="sm">Panel v${esc(st.version)}</div><div style="margin-top:8px"><button class="b g" id="lo">Logout</button></div></div>`;
+ $("#gsv").onclick=async()=>{try{const b={github_repo:$("#gr").value,github_branch:$("#gb").value};if($("#gt").value)b.github_token=$("#gt").value;await api("/settings",{method:"PUT",body:b});$("#gt").value="";toast("Save ho gaya")}catch(e){toast(e.message,1)}};
+ $("#gts").onclick=async()=>{try{const j=await api("/github/test",{method:"POST"});toast(j.push?"OK: "+j.repo+" par push access hai":"Repo mila par push access nahi",!j.push)}catch(e){toast(e.message,1)}};
+ $("#rk").onclick=async()=>{if(!confirm("Purani key wale saare ManyChat links band ho jayenge. Pakka?"))return;await api("/settings",{method:"PUT",body:{regen_api_key:true}});vAcct()};
+ $("#pw").onclick=async()=>{try{await api("/password",{method:"POST",body:{old:$("#op").value,new:$("#np").value}});toast("Password badal gaya, dobara login karo");setTimeout(showLogin,800)}catch(e){toast(e.message,1)}};
+ $("#lo").onclick=async()=>{await api("/logout",{method:"POST"}).catch(()=>{});showLogin()}}
+
+api("/status").then(()=>start()).catch(()=>showLogin());
+</script></body></html>
