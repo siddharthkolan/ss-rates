@@ -223,6 +223,8 @@ async function vLeads(){const r=await api("/leads"+(LF?"?status="+LF:"")),key=(a
  $("#ladd").onclick=async()=>{const n=prompt("Naam?");if(n===null)return;const c=prompt("Mobile (optional)")||"";const i=prompt("Kya chaiye? (jaise: chain 10 gram)")||"";try{await api("/leads/add",{method:"POST",body:{name:n,contact:c,interest:i}});vLeads()}catch(x){toast(x.message,1)}}}
 
 /* ---------- Daily image ---------- */
+async function shareFile(url,name,type,text){try{const r=await fetch(url,{credentials:"same-origin"});if(!r.ok)throw new Error("file nahi mili");const b=await r.blob();const f=new File([b],name,{type});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],text:text||""});return}
+ const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=name;a.click();toast("Is phone/browser mein share nahi chala, file download ho gayi. Gallery se Instagram/WhatsApp mein daalo.",1)}catch(e){if(e.name!=="AbortError")toast(e.message,1)}}
 async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=(await api("/settings")).api_key,dl=await api("/daily");const c=r.cfg;
  $("#view").innerHTML=`${r.ok?"":`<div class="card"><span class="pill bad">Pillow install nahi</span> ${esc(r.err)}</div>`}
  <div class="card"><h2>Roz ke bhav ki image</h2><div class="sm">Live bhav se Instagram post, story aur square image banti hai. Roz set time par apne aap ban kar niche list mein aa jati hai.</div>
@@ -262,7 +264,7 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
  <label>Screen par neeche ki line (khali = image wala note)</label><input id="rnote" value="${esc(rc.cfg.note||"")}" maxlength="80" placeholder="Live bhav ke liye comment karein: BHAV">
  <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="b g" id="rcta">Comment wali line jodo</button><button class="b g" id="rdef">Default script</button><button class="b" id="rvs">Awaaz + script save</button></div></div>
  <div class="card"><h2>Preview</h2><div style="text-align:center"><img id="ipv" style="max-width:100%;max-height:78vh;border-radius:12px;border:1px solid var(--line)"></div>
- <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="b g" id="irf">Refresh</button><label style="align-self:center"><input type="checkbox" id="iar" checked> Auto refresh (har 30 sec)</label><span class="sm" id="iat" style="align-self:center"></span><a id="idl"><button class="b" type="button">Download PNG</button></a></div></div>
+ <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="b g" id="irf">Refresh</button><label style="align-self:center"><input type="checkbox" id="iar" checked> Auto refresh (har 30 sec)</label><span class="sm" id="iat" style="align-self:center"></span><a id="idl"><button class="b" type="button">Download PNG</button></a><button class="b" id="ishr" type="button">Share (Instagram / WhatsApp)</button></div></div>
  <div class="card"><h2>Public link (ManyChat / kahin bhi)</h2><div class="sm">Ye link hamesha taaza bhav ki image deta hai.</div>
  <div class="sm" style="word-break:break-all;margin-top:6px"><code id="ilk"></code></div><button class="b g" id="icp" style="margin-top:8px">Copy</button></div>
  <div class="card"><h2>Pichli images</h2>${dl.files.length?`<div style="overflow-x:auto"><table>${dl.files.map(n=>`<tr><td>${esc(n)}</td><td class=n><a href="/admin/api/daily/${n}">Download</a></td></tr>`).join("")}</table></div>`:`<div class="sm">Abhi koi nahi.</div>`}</div>`;
@@ -294,8 +296,9 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
    await api("/reelcfg",{method:"PUT",body:{engine:$("#reng").value,gender:$("#rgen").value,eleven_voice_female:f[0],eleven_voice_female_name:f[1],eleven_voice_male:m[0],eleven_voice_male_name:m[1],note:$("#rnote").value,script:sc}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
  const rdraw=async()=>{const r=await api("/reel/status");const L=(await api("/daily")).files.find(n=>n.endsWith("-reel.mp4"));
   $("#rst").innerHTML=!r.ready?`<span class="pill bad">ffmpeg nahi hai</span> VPS par installer dobara chalao.`:r.running?`Ban rahi hai... ${Math.round(r.progress*100)}%`:r.err?`<span class="pill bad">Error</span> ${esc(r.err)}`:r.last?`Aakhri reel: ${esc(r.last.date)} (${r.last.seconds}s, ${r.last.voice?"awaaz: "+(r.last.engine==="eleven"?"ElevenLabs":"Google")+(r.last.fallback?" (ElevenLabs nahi chali, Google use hua)":""):"bina awaaz"})${r.last.err?" · "+esc(r.last.err):""}`:"Abhi koi reel nahi bani.";
-  $("#rvid").innerHTML=L&&!r.running?`<video src="/admin/api/daily/${L}?inline=1" controls playsinline style="max-height:70vh;max-width:100%;border-radius:12px"></video><div style="margin-top:6px"><a href="/admin/api/daily/${L}"><button class="b" type="button">Download MP4</button></a></div>`:"";
+  $("#rvid").innerHTML=L&&!r.running?`<video src="/admin/api/daily/${L}?inline=1" controls playsinline style="max-height:70vh;max-width:100%;border-radius:12px"></video><div style="margin-top:6px"><a href="/admin/api/daily/${L}"><button class="b" type="button">Download MP4</button></a> <button class="b" id="rshr" type="button">Share reel (Instagram / WhatsApp)</button></div>`:"";
   $("#rlk").textContent=`${location.origin}/rate-reel.mp4?key=${key}`;
+  if($("#rshr"))$("#rshr").onclick=()=>shareFile(`/admin/api/daily/${L}?inline=1`,"rate-reel.mp4","video/mp4","Aaj ka bhav - Shree S S Jewellers, Jaora");
   if(r.running)setTimeout(()=>{if($("#rst"))rdraw()},3000)};
  rdraw();
  $("#rsv").onclick=async()=>{try{await api("/imgcfg",{method:"PUT",body:{reel:$("#irl").checked,voice:$("#ivo").checked}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
@@ -306,6 +309,7 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
  if(window._iarT)clearInterval(window._iarT);
  window._iarT=setInterval(()=>{if(!$("#ipv")){clearInterval(window._iarT);return}if($("#iar").checked&&!document.hidden)pv()},30000);
  $("#ih").onchange=$("#in").onchange=pv;pv();
+ $("#ishr").onclick=()=>shareFile("/admin/api/image?"+q()+"&t="+Date.now(),"rate-"+$("#if").value+".png","image/png","Aaj ka bhav - Shree S S Jewellers, Jaora");
  $("#icp").onclick=()=>navigator.clipboard.writeText($("#ilk").textContent).then(()=>toast("Copy ho gaya"));
  $("#isv2").onclick=async()=>{try{await api("/imgcfg",{method:"PUT",body:{theme:$("#it").value,heading:$("#ih").value,note:$("#in").value,show_18k:$("#i18").checked,show_silver:$("#isv").checked,enabled:$("#ien").checked,time:$("#itm").value}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
  $("#irun").onclick=async()=>{try{await api("/daily/run",{method:"POST"});toast("Aaj ki 3 images ban gayi");vImg()}catch(e){toast(e.message,1)}}}
