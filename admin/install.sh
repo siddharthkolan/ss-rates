@@ -3,7 +3,14 @@
 set -e
 BASE=https://raw.githubusercontent.com/siddharthkolan/ss-rates/main/admin
 mkdir -p /opt/ssadmin/data /opt/ssadmin/assets
-python3 -c "import PIL" 2>/dev/null || (apt-get update -qq && apt-get install -y -qq python3-pil)
+python3 -c "import PIL" 2>/dev/null || PYTHONPATH=/opt/ssadmin/lib python3 -c "import PIL" 2>/dev/null || python3 - <<'PY'
+import json, urllib.request, zipfile, io, os
+d = json.load(urllib.request.urlopen("https://pypi.org/pypi/pillow/json", timeout=30))
+u = [f["url"] for f in d["urls"] if f["filename"].endswith("manylinux_2_28_x86_64.whl") and "-cp312-cp312-" in f["filename"]][0]
+os.makedirs("/opt/ssadmin/lib", exist_ok=True)
+zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(u, timeout=120).read())).extractall("/opt/ssadmin/lib")
+print("pillow wheel installed")
+PY
 cd /opt/ssadmin
 id ssadmin >/dev/null 2>&1 || useradd -r -s /usr/sbin/nologin ssadmin
 curl -fsSL "$BASE/ssadmin.py?x=$(date +%s)" -o ssadmin.py

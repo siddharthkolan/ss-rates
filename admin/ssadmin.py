@@ -19,6 +19,7 @@ os.makedirs(os.path.join(DATA, "versions"), exist_ok=True)
 lock = threading.RLock()
 try:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
     import rateimage
     IMG_OK, IMG_ERR = True, ""
 except Exception as _e:
