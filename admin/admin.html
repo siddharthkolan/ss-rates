@@ -308,10 +308,16 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
  ["if","it","i18","isv"].forEach(i=>$("#"+i).onchange=pv);$("#irf").onclick=pv;
  if(window._iarT)clearInterval(window._iarT);
  window._iarT=setInterval(()=>{if(!$("#ipv")){clearInterval(window._iarT);return}if($("#iar").checked&&!document.hidden)pv()},30000);
+ try{$("#it").value=c.theme||"dark";const lf=localStorage.getItem("ss_fmt");if(lf)$("#if").value=lf}catch(e){}
  $("#ih").onchange=$("#in").onchange=pv;pv();
+ $("#if").addEventListener("change",()=>{try{localStorage.setItem("ss_fmt",$("#if").value)}catch(e){}});
  $("#ishr").onclick=()=>shareFile("/admin/api/image?"+q()+"&t="+Date.now(),"rate-"+$("#if").value+".png","image/png","Aaj ka bhav - Shree S S Jewellers, Jaora");
  $("#icp").onclick=()=>navigator.clipboard.writeText($("#ilk").textContent).then(()=>toast("Copy ho gaya"));
  $("#isv2").onclick=async()=>{try{await api("/imgcfg",{method:"PUT",body:{theme:$("#it").value,heading:$("#ih").value,note:$("#in").value,show_18k:$("#i18").checked,show_silver:$("#isv").checked,enabled:$("#ien").checked,time:$("#itm").value}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
+ {let T1,T2;const as1=()=>{clearTimeout(T1);T1=setTimeout(()=>$("#isv2").onclick(),600)},as2=()=>{clearTimeout(T2);T2=setTimeout(async()=>{await $("#rvs").onclick();await $("#rsv").onclick()},600)};
+ ["it","ih","in","i18","isv","ien","itm"].forEach(i=>$("#"+i).addEventListener("change",as1));
+ ["irl","ivo","reng","rgen","evf","evm","rnote"].forEach(i=>$("#"+i).addEventListener("change",as2));
+ document.querySelectorAll("[data-sc]").forEach(e=>e.addEventListener("change",as2))}
  $("#irun").onclick=async()=>{try{await api("/daily/run",{method:"POST"});toast("Aaj ki 3 images ban gayi");vImg()}catch(e){toast(e.message,1)}}}
 
 /* ---------- Account ---------- */

@@ -42,7 +42,8 @@ DEFAULT_SCRIPT = {
 def script(rates, day, cfg, rc=None):
     """[(key, text)] - har vaakya ke hisaab se card aata hai. rc['script'] se text badal sakta hai."""
     T = dict(DEFAULT_SCRIPT)
-    T.update({k: v for k, v in ((rc or {}).get("script") or {}).items() if k in T and str(v).strip()})
+    sv = (rc or {}).get("script") or {}
+    T.update({k: v for k, v in sv.items() if k in T and (str(v).strip() or k == "live")})
     date = "%s %s" % (hindi_num(day.day), MONTHS[day.month - 1])
     seg = [("intro", T["intro"].replace("{date}", date))]
     for k in ("g24", "j22", "live", "j18", "silver"):

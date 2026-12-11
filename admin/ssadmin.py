@@ -737,7 +737,7 @@ def clean_reelcfg(b, base=None):
         for k in ("intro", "live", "g24", "j22", "j18", "silver", "outro"):
             v = str((b["script"] or {}).get(k, "")).strip()
             if len(v) > 220: raise ValueError(k + " bahut lamba (max 220 akshar)")
-            if v: sc[k] = v
+            if v or k == "live": sc[k] = v
         c["script"] = sc
     return c
 
