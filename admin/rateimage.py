@@ -86,6 +86,19 @@ def diamond_divider(img, cy, w, color):
     d.line([(cx + gap, cy), (cx + w // 2, cy)], fill=color, width=2)
     d.polygon([(cx, cy - 9), (cx + 9, cy), (cx, cy + 9), (cx - 9, cy)], fill=color)
 
+def chat_icon(img, x, y, size, c1, c2):
+    """Simple sone-jaisa chat-bubble icon (WhatsApp ke liye, theme ke rang mein)."""
+    S = size * 4
+    lay = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(lay)
+    d.ellipse([0, 0, S - 1, S - 1 - S // 8], fill=255)
+    d.polygon([(S * 0.14, S * 0.95), (S * 0.12, S * 0.62), (S * 0.42, S * 0.80)], fill=255)
+    d.ellipse([S * 0.28, S * 0.40, S * 0.40, S * 0.52], fill=0)
+    d.ellipse([S * 0.44, S * 0.40, S * 0.56, S * 0.52], fill=0)
+    d.ellipse([S * 0.60, S * 0.40, S * 0.72, S * 0.52], fill=0)
+    mask = lay.resize((size, size), Image.LANCZOS)
+    img.paste(vgrad((size, size), c1, c2), (int(x), int(y)), mask)
+
 def box(img, xy, radius, fill=None, outline=None, width=2):
     """Halki (transparent) card: alag layer par bana kar img par milata hai."""
     x0, y0, x1, y1 = [int(v) for v in xy]
@@ -176,7 +189,13 @@ def render(fmt, rates, cfg, when, skip_rows=False, rows_out=None):
     fy = H - int(70 * k) - footer_h + int(30 * k)
     diamond_divider(img, fy, 360, T["gold2"] + (255,))
     fy += int(26 * k)
-    _, h = draw_text(img, W // 2, fy, "Call / WhatsApp: 9009087382  |  9131244174", sans(int(31 * k + 2), "Medium"), T["label"], anchor="m")
+    nf = sans(int(34 * k + 2), "Medium")
+    txt = "WhatsApp: 9009087382"
+    isz = int(40 * k + 4)
+    tw = int(text_w(txt, nf, 1))
+    x0 = (W - (isz + 14 + tw)) // 2
+    chat_icon(img, x0, fy + 2, isz, T["gold1"], T["gold2"])
+    _, h = draw_text(img, x0 + isz + 14, fy, txt, nf, T["label"], sp=1)
     fy += h + int(4 * k)
     _, h = draw_text(img, W // 2, fy, "22 Jineshwar Market, Azad Chowk, Jaora (M.P.)", sans(int(27 * k + 1), "Regular"), T["muted"], anchor="m")
     fy += h + int(10 * k)
