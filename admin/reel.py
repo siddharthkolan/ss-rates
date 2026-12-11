@@ -5,6 +5,7 @@ import rateimage as ri
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FPS = 24
+SPEED = 1.2  # awaaz ki raftaar
 W, H = 1080, 1920
 
 ONES = ("शून्य एक दो तीन चार पाँच छह सात आठ नौ दस ग्यारह बारह तेरह चौदह पंद्रह सोलह सत्रह अठारह उन्नीस बीस इक्कीस बाईस तेईस चौबीस पच्चीस "
@@ -31,14 +32,14 @@ def hindi_num(n):
 def script(rates, day, cfg):
     """[(key, text)] - har vaakya ke hisaab se card aata hai."""
     d, m = day.day, MONTHS[day.month - 1]
-    seg = [("intro", "नमस्कार! श्री एस एस ज्वेलर्स, जावरा में आपका स्वागत है। आज %s %s का भाव।" % (hindi_num(d), m))]
-    seg.append(("g24", "सोना, चौबीस कैरेट, %s रुपये, प्रति दस ग्राम।" % hindi_num(rates["g24"])))
-    seg.append(("j22", "ज्वेलरी, बाईस कैरेट, %s रुपये, प्रति दस ग्राम।" % hindi_num(rates["j22"])))
+    seg = [("intro", "नमस्कार! श्री एस एस ज्वेलर्स, जावरा। आज %s %s का भाव।" % (hindi_num(d), m))]
+    seg.append(("g24", "सोना चौबीस कैरेट, %s रुपये।" % hindi_num(rates["g24"])))
+    seg.append(("j22", "ज्वेलरी बाईस कैरेट, %s रुपये।" % hindi_num(rates["j22"])))
     if cfg.get("show_18k", True):
-        seg.append(("j18", "ज्वेलरी, अठारह कैरेट, %s रुपये, प्रति दस ग्राम।" % hindi_num(rates["j18"])))
+        seg.append(("j18", "ज्वेलरी अठारह कैरेट, %s रुपये।" % hindi_num(rates["j18"])))
     if cfg.get("show_silver", True):
-        seg.append(("silver", "चाँदी, %s रुपये, प्रति किलो।" % hindi_num(rates["silver"])))
-    seg.append(("outro", "भाव हर पल बदलते हैं। पक्का भाव दुकान पर पूछें। श्री एस एस ज्वेलर्स, जिनेश्वर मार्केट, आज़ाद चौक, जावरा।"))
+        seg.append(("silver", "चाँदी, %s रुपये किलो।" % hindi_num(rates["silver"])))
+    seg.append(("outro", "भाव हर पल बदलते हैं। पक्का भाव दुकान पर पूछें।"))
     return seg
 
 def ffbin(name):
@@ -113,14 +114,16 @@ def make_reel(rates, cfg, when, day, out_path, voice=True, progress=None):
             mp3 = os.path.join(tmp, "s%d.mp3" % i)
             if voice and tts(text, mp3):
                 try:
-                    durs.append(duration(mp3)); wavs.append(mp3); continue
+                    fast = os.path.join(tmp, "f%d.wav" % i)
+                    subprocess.run([ffbin("ffmpeg"), "-y", "-v", "error", "-i", mp3, "-filter:a", "atempo=%.2f" % SPEED, "-ar", "44100", "-ac", "1", fast], check=True, timeout=60)
+                    durs.append(duration(fast)); wavs.append(fast); continue
                 except Exception:
                     pass
             voiced = False
             break
         if not voiced:
             wavs, durs = [], [3.0] + [2.6] * (len(segs) - 2) + [4.0]
-        gap = 0.25
+        gap = 0.12
         starts, t = [], 0.4
         for d in durs:
             starts.append(t)
