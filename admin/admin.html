@@ -54,12 +54,12 @@ async function api(p,o={}){const x={method:o.method||"GET",headers:{"X-SSA":"1"}
 function showLogin(){clearInterval(timer);$("#app").hidden=true;$("#login").hidden=false;$("#lp").focus()}
 $("#lb").onclick=async()=>{try{await api("/login",{method:"POST",body:{password:$("#lp").value}});$("#lp").value="";start()}catch(e){toast(e.message,1)}};
 $("#lp").onkeydown=e=>{if(e.key==="Enter")$("#lb").click()};
-const TABS=[["dash","Dashboard"],["hist","History"],["cfg","App settings"],["price","Price calculator"],["reply","Reply text"],["acct","Account"]];
+const TABS=[["dash","Dashboard"],["hist","History"],["cfg","App settings"],["price","Price calculator"],["reply","Reply text"],["img","Daily image"],["acct","Account"]];
 function start(){$("#login").hidden=true;$("#app").hidden=false;
  $("#nav").innerHTML=TABS.map(t=>`<button data-t="${t[0]}">${t[1]}</button>`).join("");
  $("#nav").onclick=e=>{const b=e.target.closest("button");if(b)go(b.dataset.t)};go(tab)}
 function go(t){tab=t;clearInterval(timer);document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
- ({dash:vDash,hist:vHist,cfg:vCfg,price:vPrice,reply:vReply,acct:vAcct})[t]().catch(e=>{if(e.message!=="login")toast(e.message,1)})}
+ ({dash:vDash,hist:vHist,cfg:vCfg,price:vPrice,reply:vReply,img:vImg,acct:vAcct})[t]().catch(e=>{if(e.message!=="login")toast(e.message,1)})}
 
 /* ---------- Dashboard ---------- */
 async function vDash(){
@@ -204,6 +204,31 @@ async function vReply(){const r=await api("/reply");
  <div style="margin-top:8px"><button class="b g" id="rpv">Preview</button> <button class="b" id="rsv">Save</button></div><pre class="msg" id="rpre" style="margin-top:10px" hidden></pre></div>`;
  $("#rpv").onclick=async()=>{try{const j=await api("/reply/preview",{method:"POST",body:{template:$("#rt").value}});$("#rpre").hidden=false;$("#rpre").textContent=j.text}catch(e){toast(e.message,1)}};
  $("#rsv").onclick=async()=>{try{await api("/reply",{method:"PUT",body:{template:$("#rt").value}});toast("Save ho gaya, agle reply se chalu")}catch(e){toast(e.message,1)}}}
+
+/* ---------- Daily image ---------- */
+async function vImg(){const r=await api("/imgcfg"),key=(await api("/settings")).api_key,dl=await api("/daily");const c=r.cfg;
+ $("#view").innerHTML=`${r.ok?"":`<div class="card"><span class="pill bad">Pillow install nahi</span> ${esc(r.err)}</div>`}
+ <div class="card"><h2>Roz ke bhav ki image</h2><div class="sm">Live bhav se Instagram post, story aur square image banti hai. Roz set time par apne aap ban kar niche list mein aa jati hai.</div>
+ <div class="row" style="margin-top:8px"><div><label>Format</label><select id="if"><option value="post">Post (4:5)</option><option value="story">Story / Reel (9:16)</option><option value="square">Square (1:1)</option></select></div>
+ <div><label>Theme</label><select id="it"><option value="dark">Dark gold</option><option value="ivory">Ivory</option></select></div>
+ <div><label>Heading</label><input id="ih" value="${esc(c.heading)}" maxlength="24"></div></div>
+ <label>Neeche ka note</label><input id="in" value="${esc(c.note)}" maxlength="80">
+ <div class="row" style="margin-top:8px"><label><input type="checkbox" id="i18" ${c.show_18k?"checked":""}> 18K dikhao</label><label><input type="checkbox" id="isv" ${c.show_silver?"checked":""}> Chandi dikhao</label></div>
+ <h3>Roz apne aap banao</h3><div class="row"><label><input type="checkbox" id="ien" ${c.enabled?"checked":""}> Chalu</label><div><label>Samay (IST, 24 ghante, jaise 10:00)</label><input id="itm" value="${esc(c.time)}" maxlength="5"></div></div>
+ <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="b" id="isv2">Settings save</button><button class="b g" id="irun">Abhi aaj ki image banao</button></div>
+ <div class="sm" style="margin-top:8px">${r.state?"Aakhri auto-image: "+esc(r.state.date):"Abhi tak auto-image nahi bani."}</div></div>
+ <div class="card"><h2>Preview</h2><div style="text-align:center"><img id="ipv" style="max-width:100%;max-height:78vh;border-radius:12px;border:1px solid var(--line)"></div>
+ <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="b g" id="irf">Refresh</button><a id="idl"><button class="b" type="button">Download PNG</button></a></div></div>
+ <div class="card"><h2>Public link (ManyChat / kahin bhi)</h2><div class="sm">Ye link hamesha taaza bhav ki image deta hai.</div>
+ <div class="sm" style="word-break:break-all;margin-top:6px"><code id="ilk"></code></div><button class="b g" id="icp" style="margin-top:8px">Copy</button></div>
+ <div class="card"><h2>Pichli images</h2>${dl.files.length?`<div style="overflow-x:auto"><table>${dl.files.map(n=>`<tr><td>${esc(n)}</td><td class=n><a href="/admin/api/daily/${n}">Download</a></td></tr>`).join("")}</table></div>`:`<div class="sm">Abhi koi nahi.</div>`}</div>`;
+ const q=()=>`fmt=${$("#if").value}&theme=${$("#it").value}&heading=${encodeURIComponent($("#ih").value)}&note=${encodeURIComponent($("#in").value)}&show_18k=${$("#i18").checked?1:0}&show_silver=${$("#isv").checked?1:0}`;
+ const pv=()=>{$("#ipv").src="/admin/api/image?"+q()+"&t="+Date.now();$("#idl").href="/admin/api/image?"+q()+"&dl=1";$("#ilk").textContent=`${location.origin}/rate-image.png?key=${key}&fmt=${$("#if").value}`};
+ ["if","it","i18","isv"].forEach(i=>$("#"+i).onchange=pv);$("#irf").onclick=pv;
+ $("#ih").onchange=$("#in").onchange=pv;pv();
+ $("#icp").onclick=()=>navigator.clipboard.writeText($("#ilk").textContent).then(()=>toast("Copy ho gaya"));
+ $("#isv2").onclick=async()=>{try{await api("/imgcfg",{method:"PUT",body:{theme:$("#it").value,heading:$("#ih").value,note:$("#in").value,show_18k:$("#i18").checked,show_silver:$("#isv").checked,enabled:$("#ien").checked,time:$("#itm").value}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
+ $("#irun").onclick=async()=>{try{await api("/daily/run",{method:"POST"});toast("Aaj ki 3 images ban gayi");vImg()}catch(e){toast(e.message,1)}}}
 
 /* ---------- Account ---------- */
 async function vAcct(){const s=await api("/settings"),st=await api("/status");

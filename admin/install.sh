@@ -2,12 +2,17 @@
 # VPS par root se chalao:  ADMIN_PASSWORD='...' bash install.sh   (dobara chalane par sirf code update hota hai)
 set -e
 BASE=https://raw.githubusercontent.com/siddharthkolan/ss-rates/main/admin
-mkdir -p /opt/ssadmin/data
+mkdir -p /opt/ssadmin/data /opt/ssadmin/assets
+python3 -c "import PIL" 2>/dev/null || (apt-get update -qq && apt-get install -y -qq python3-pil)
 cd /opt/ssadmin
 id ssadmin >/dev/null 2>&1 || useradd -r -s /usr/sbin/nologin ssadmin
 curl -fsSL "$BASE/ssadmin.py?x=$(date +%s)" -o ssadmin.py
 curl -fsSL "$BASE/admin.html?x=$(date +%s)" -o admin.html
-python3 -m py_compile ssadmin.py
+curl -fsSL "$BASE/rateimage.py?x=$(date +%s)" -o rateimage.py
+for f in Lora-Variable.ttf Poppins-Bold.ttf Poppins-Medium.ttf Poppins-Regular.ttf Poppins-Light.ttf logo.png; do
+  curl -fsSL "$BASE/assets/$f" -o "assets/$f"
+done
+python3 -m py_compile ssadmin.py rateimage.py
 chown -R ssadmin:ssadmin /opt/ssadmin
 chmod 755 /opt/ssadmin /opt/ssadmin/data
 cat > /etc/systemd/system/ssadmin.service <<'EOF'

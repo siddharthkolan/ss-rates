@@ -7,7 +7,7 @@ from datetime import datetime, timezone, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 
-VERSION = "1.0"
+VERSION = "1.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("SSADMIN_DATA", "/opt/ssadmin/data")
 PORT = int(os.environ.get("PORT", "8090"))
@@ -17,6 +17,12 @@ os.makedirs(DATA, exist_ok=True)
 os.makedirs(os.path.join(DATA, "versions"), exist_ok=True)
 
 lock = threading.RLock()
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import rateimage
+    IMG_OK, IMG_ERR = True, ""
+except Exception as _e:
+    rateimage, IMG_OK, IMG_ERR = None, False, str(_e)
 
 # ---------------------------------------------------------------- json files
 def jload(name, default):
@@ -472,6 +478,87 @@ def render_reply(template):
         template = template.replace("{" + k + "}", v if k == "date" else bold(v))
     return template
 
+# ---------------------------------------------------------------- daily rate image
+DEFAULT_IMG = {"enabled": True, "time": "10:00", "theme": "dark", "heading": "AAJ KA BHAV",
+               "note": "* GST aur making charges alag. Bhav pal-pal badalte hain.", "show_18k": True, "show_silver": True}
+DAILY_DIR = os.path.join(DATA, "daily")
+os.makedirs(DAILY_DIR, exist_ok=True)
+
+def get_imgcfg():
+    c = dict(DEFAULT_IMG)
+    c.update({k: v for k, v in jload("imgcfg.json", {}).items() if k in DEFAULT_IMG})
+    return c
+
+def clean_imgcfg(b, base=None):
+    c = dict(base or get_imgcfg())
+    if "enabled" in b: c["enabled"] = bool(b["enabled"])
+    if "show_18k" in b: c["show_18k"] = bool(b["show_18k"])
+    if "show_silver" in b: c["show_silver"] = bool(b["show_silver"])
+    if "time" in b:
+        if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(b["time"])): raise ValueError("time HH:MM (24 ghante) mein likho")
+        c["time"] = str(b["time"])
+    if "theme" in b:
+        if b["theme"] not in ("dark", "ivory"): raise ValueError("theme dark ya ivory")
+        c["theme"] = b["theme"]
+    if "heading" in b:
+        if not (0 < len(str(b["heading"])) <= 24): raise ValueError("heading 1-24 akshar")
+        c["heading"] = str(b["heading"])
+    if "note" in b:
+        if len(str(b["note"])) > 80: raise ValueError("note max 80 akshar")
+        c["note"] = str(b["note"])
+    return c
+
+def make_image(fmt, cfg=None):
+    if not IMG_OK:
+        raise RuntimeError("Pillow install nahi hai: " + IMG_ERR)
+    if fmt not in rateimage.SIZES:
+        raise ValueError("fmt post/story/square")
+    d = derived()
+    if not all(k in d for k in ("g24", "j22", "j18", "silver")):
+        raise ValueError("rates abhi available nahi")
+    when = datetime.now(IST).strftime("%d %B %Y  \u00b7  %I:%M %p").lstrip("0")
+    im = rateimage.render(fmt, d, cfg or get_imgcfg(), when)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+def daily_files():
+    try:
+        return sorted([n for n in os.listdir(DAILY_DIR) if re.match(r"^\d{4}-\d{2}-\d{2}-(post|story|square)\.png$", n)], reverse=True)
+    except OSError:
+        return []
+
+def run_daily(day=None):
+    day = day or datetime.now(IST).strftime("%Y-%m-%d")
+    cfg = get_imgcfg()
+    for fmt in ("post", "story", "square"):
+        data = make_image(fmt, cfg)
+        with open(os.path.join(DAILY_DIR, "%s-%s.png" % (day, fmt)), "wb") as f:
+            f.write(data)
+    names = daily_files()
+    for n in names[90:]:
+        try: os.remove(os.path.join(DAILY_DIR, n))
+        except OSError: pass
+    jsave("daily_state.json", {"date": day, "time": int(time.time())})
+    return day
+
+def daily_loop():
+    while True:
+        time.sleep(30)
+        try:
+            cfg = get_imgcfg()
+            if not (cfg["enabled"] and IMG_OK and feed_fresh()):
+                continue
+            now = datetime.now(IST)
+            today = now.strftime("%Y-%m-%d")
+            if jload("daily_state.json", {}).get("date") == today:
+                continue
+            if now.strftime("%H:%M") >= cfg["time"]:
+                run_daily(today)
+                print("[ssadmin] daily image bani:", today, flush=True)
+        except Exception as e:
+            print("[ssadmin] daily image error:", e, flush=True)
+
 # ---------------------------------------------------------------- http
 def read_html():
     with open(os.path.join(HERE, "admin.html"), "rb") as f:
@@ -533,6 +620,13 @@ class H(BaseHTTPRequestHandler):
             path, q = u.path, urllib.parse.parse_qs(u.query)
             if path == "/price" and method == "GET":
                 return self.price(q)
+            if path == "/rate-image.png" and method == "GET":
+                g = lambda k, d="": (q.get(k) or [d])[0]
+                if not hmac.compare_digest(g("key"), get_settings()["api_key"]):
+                    return self.err(403, "key galat")
+                if not feed_fresh():
+                    return self.err(503, "rates abhi available nahi")
+                return self.send(200, make_image(g("fmt", "post")), "image/png")
             if path in ("/admin", "/admin/"):
                 return self.send(200, read_html(), "text/html; charset=utf-8")
             if path == "/admin/healthz":
@@ -719,6 +813,30 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"ok": True})
         if ep == "/reply/preview" and method == "POST":
             return self.send(200, {"text": render_reply(str(self.body().get("template", "")))})
+        if ep == "/image" and method == "GET":
+            g = lambda k: (q.get(k) or [None])[0]
+            b = {k: g(k) for k in ("theme", "heading", "note") if g(k) is not None}
+            for k in ("show_18k", "show_silver"):
+                if g(k) is not None: b[k] = g(k) == "1"
+            data = make_image(g("fmt") or "post", clean_imgcfg(b))
+            ex = [("Content-Disposition", "attachment; filename=rate-%s-%s.png" % (g("fmt") or "post", datetime.now(IST).strftime("%Y-%m-%d")))] if g("dl") else []
+            return self.send(200, data, "image/png", ex)
+        if ep == "/imgcfg":
+            if method == "GET":
+                return self.send(200, {"cfg": get_imgcfg(), "ok": IMG_OK, "err": IMG_ERR, "state": jload("daily_state.json", None)})
+            if method == "PUT":
+                jsave("imgcfg.json", clean_imgcfg(self.body()))
+                return self.send(200, {"ok": True})
+        if ep == "/daily" and method == "GET":
+            return self.send(200, {"files": daily_files()[:30]})
+        if ep == "/daily/run" and method == "POST":
+            return self.send(200, {"ok": True, "day": run_daily()})
+        if ep.startswith("/daily/") and method == "GET":
+            n = ep[len("/daily/"):]
+            if n not in daily_files():
+                return self.err(404, "file nahi mili")
+            with open(os.path.join(DAILY_DIR, n), "rb") as f:
+                return self.send(200, f.read(), "image/png", [("Content-Disposition", "attachment; filename=" + n)])
         if ep == "/settings":
             s = get_settings()
             if method == "GET":
@@ -761,6 +879,7 @@ class H(BaseHTTPRequestHandler):
 def main():
     threading.Thread(target=feed_loop, daemon=True).start()
     threading.Thread(target=record_loop, daemon=True).start()
+    threading.Thread(target=daily_loop, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), H)
     srv.daemon_threads = True
     print("[ssadmin] v%s chalu: %s:%d data=%s" % (VERSION, HOST, PORT, DATA), flush=True)
