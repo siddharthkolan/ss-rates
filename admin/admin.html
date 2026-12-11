@@ -54,12 +54,12 @@ async function api(p,o={}){const x={method:o.method||"GET",headers:{"X-SSA":"1"}
 function showLogin(){clearInterval(timer);$("#app").hidden=true;$("#login").hidden=false;$("#lp").focus()}
 $("#lb").onclick=async()=>{try{await api("/login",{method:"POST",body:{password:$("#lp").value}});$("#lp").value="";start()}catch(e){toast(e.message,1)}};
 $("#lp").onkeydown=e=>{if(e.key==="Enter")$("#lb").click()};
-const TABS=[["dash","Dashboard"],["hist","History"],["cfg","App settings"],["price","Price calculator"],["reply","Reply text"],["img","Daily image"],["acct","Account"]];
+const TABS=[["dash","Dashboard"],["hist","History"],["cfg","App settings"],["price","Price calculator"],["reply","Reply text"],["leads","Leads"],["img","Daily image"],["acct","Account"]];
 function start(){$("#login").hidden=true;$("#app").hidden=false;
  $("#nav").innerHTML=TABS.map(t=>`<button data-t="${t[0]}">${t[1]}</button>`).join("");
  $("#nav").onclick=e=>{const b=e.target.closest("button");if(b)go(b.dataset.t)};go(tab)}
 function go(t){tab=t;clearInterval(timer);document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
- ({dash:vDash,hist:vHist,cfg:vCfg,price:vPrice,reply:vReply,img:vImg,acct:vAcct})[t]().catch(e=>{if(e.message!=="login")toast(e.message,1)})}
+ ({dash:vDash,hist:vHist,cfg:vCfg,price:vPrice,reply:vReply,leads:vLeads,img:vImg,acct:vAcct})[t]().catch(e=>{if(e.message!=="login")toast(e.message,1)})}
 
 /* ---------- Dashboard ---------- */
 async function vDash(){
@@ -204,6 +204,22 @@ async function vReply(){const r=await api("/reply");
  <div style="margin-top:8px"><button class="b g" id="rpv">Preview</button> <button class="b" id="rsv">Save</button></div><pre class="msg" id="rpre" style="margin-top:10px" hidden></pre></div>`;
  $("#rpv").onclick=async()=>{try{const j=await api("/reply/preview",{method:"POST",body:{template:$("#rt").value}});$("#rpre").hidden=false;$("#rpre").textContent=j.text}catch(e){toast(e.message,1)}};
  $("#rsv").onclick=async()=>{try{await api("/reply",{method:"PUT",body:{template:$("#rt").value}});toast("Save ho gaya, agle reply se chalu")}catch(e){toast(e.message,1)}}}
+
+/* ---------- Leads ---------- */
+let LF="";
+async function vLeads(){const r=await api("/leads"+(LF?"?status="+LF:"")),key=(await api("/settings")).api_key;
+ const T=t=>new Date(t*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});
+ const wa=c=>{const d=String(c||"").replace(/\D/g,"");return d.length>=10&&d.length<=12?`<a href="https://wa.me/${d.length==10?"91"+d:d}" target="_blank" rel="noopener">WhatsApp</a>`:""};
+ $("#view").innerHTML=`<div class="card"><h2>Leads</h2><div class="sm">Aaj: <b>${r.today}</b> nayi · ${r.statuses.map(s=>s+" "+(r.counts[s]||0)).join(" · ")}</div>
+ <div style="margin:8px 0;display:flex;gap:8px;flex-wrap:wrap"><select id="lf"><option value="">Sab</option>${r.statuses.map(s=>`<option ${LF==s?"selected":""}>${s}</option>`).join("")}</select><a href="/admin/api/leads.csv"><button class="b g" type="button">CSV download</button></a><button class="b g" id="ladd">+ Walk-in jodo</button></div>
+ <div style="overflow-x:auto"><table><tr><th>Samay</th><th>Naam / contact</th><th>Kya chaiye</th><th>Source</th><th>Status</th><th>Note</th></tr>
+ ${r.leads.map(l=>`<tr><td class=n>${T(l.ts)}</td><td>${esc(l.name||"-")}<br><span class="sm">${esc(l.contact)} ${wa(l.contact)}</span></td><td>${esc(l.interest)}</td><td class="sm">${esc(l.channel)}<br>${esc(l.source)}</td>
+ <td><select data-id="${l.id}" data-f="status">${r.statuses.map(s=>`<option ${l.status==s?"selected":""}>${s}</option>`).join("")}</select></td><td><input data-id="${l.id}" data-f="note" value="${esc(l.note)}" maxlength="300" style="min-width:140px"></td></tr>`).join("")||`<tr><td colspan=6 class="sm">Abhi koi lead nahi.</td></tr>`}</table></div></div>
+ <div class="card"><h2>ManyChat se kaise jodein</h2><div class="sm">Automation ke aakhir mein <b>External Request</b> (GET) jodo, ya apne <b>/price</b> link mein <code>&amp;contact={{contact id}}&amp;lead_name={{first name}}</code> laga do. Dono se lead apne aap yahan aa jayegi (price wale se interest = product ka naam).</div>
+ <div class="sm" style="word-break:break-all;margin-top:6px"><code>${location.origin}/lead?key=${key}&amp;ch=instagram&amp;name={{first name}}&amp;contact={{contact id}}&amp;interest=REEL-NAAM&amp;source=reel</code></div></div>`;
+ $("#lf").onchange=e=>{LF=e.target.value;vLeads()};
+ document.querySelectorAll("[data-f]").forEach(e=>e.onchange=async()=>{try{await api("/leads/"+e.dataset.id,{method:"PUT",body:{[e.dataset.f]:e.value}});toast("Save")}catch(x){toast(x.message,1)}});
+ $("#ladd").onclick=async()=>{const n=prompt("Naam?");if(n===null)return;const c=prompt("Mobile (optional)")||"";const i=prompt("Kya chaiye? (jaise: chain 10 gram)")||"";try{await api("/leads/add",{method:"POST",body:{name:n,contact:c,interest:i}});vLeads()}catch(x){toast(x.message,1)}}}
 
 /* ---------- Daily image ---------- */
 async function vImg(){const r=await api("/imgcfg"),key=(await api("/settings")).api_key,dl=await api("/daily");const c=r.cfg;

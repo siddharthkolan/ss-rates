@@ -276,6 +276,45 @@ def db():
     c.execute("CREATE INDEX IF NOT EXISTS hk ON h (k, ts)")
     return c
 
+# ---------------------------------------------------------------- leads
+LEAD_STATUS = ("new", "contacted", "visited", "bought", "closed")
+def ldb():
+    c = sqlite3.connect(DB, timeout=10)
+    c.execute("""CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, name TEXT, contact TEXT,
+                 channel TEXT, interest TEXT, source TEXT, status TEXT DEFAULT 'new', note TEXT DEFAULT '', seen INTEGER DEFAULT 1)""")
+    return c
+
+def add_lead(name, contact, channel, interest, source):
+    clip = lambda x, n: str(x or "").strip()[:n]
+    name, contact, channel, interest, source = clip(name, 60), clip(contact, 40), clip(channel, 20), clip(interest, 120), clip(source, 60)
+    if not (name or contact):
+        raise ValueError("name ya contact chahiye")
+    c = ldb()
+    # ek hi contact + interest 12 ghante mein dobara na jude (ManyChat retry / double click)
+    if contact:
+        r = c.execute("SELECT id FROM leads WHERE contact=? AND interest=? AND ts>?", (contact, interest, int(time.time()) - 43200)).fetchone()
+        if r:
+            c.close()
+            return r[0], False
+    cur = c.execute("INSERT INTO leads (ts,name,contact,channel,interest,source) VALUES (?,?,?,?,?,?)",
+                    (int(time.time()), name, contact, channel, interest, source))
+    c.commit()
+    lid = cur.lastrowid
+    c.close()
+    return lid, True
+
+def list_leads(status=None, limit=300):
+    c = ldb()
+    sql, args = "SELECT id,ts,name,contact,channel,interest,source,status,note FROM leads", []
+    if status in LEAD_STATUS:
+        sql += " WHERE status=?"; args.append(status)
+    rows = c.execute(sql + " ORDER BY ts DESC LIMIT ?", args + [limit]).fetchall()
+    counts = dict(c.execute("SELECT status,COUNT(*) FROM leads GROUP BY status").fetchall())
+    today = c.execute("SELECT COUNT(*) FROM leads WHERE ts>=?", (int(datetime.now(IST).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()),)).fetchone()[0]
+    c.close()
+    keys = ("id", "ts", "name", "contact", "channel", "interest", "source", "status", "note")
+    return [dict(zip(keys, r)) for r in rows], counts, today
+
 def record_loop():
     last_prune = 0
     while True:
@@ -693,6 +732,15 @@ class H(BaseHTTPRequestHandler):
             path, q = u.path, urllib.parse.parse_qs(u.query)
             if path == "/price" and method == "GET":
                 return self.price(q)
+            if path == "/lead" and method in ("GET", "POST"):
+                g = lambda k, d="": (q.get(k) or [d])[0]
+                if not hmac.compare_digest(g("key"), get_settings()["api_key"]):
+                    return self.err(403, "key galat")
+                try:
+                    lid, new = add_lead(g("name"), g("contact"), g("ch", "instagram"), g("interest"), g("source"))
+                except ValueError as e:
+                    return self.err(400, str(e))
+                return self.send(200, {"ok": True, "id": lid, "new": new})
             if path == "/rate-image.png" and method == "GET":
                 g = lambda k, d="": (q.get(k) or [d])[0]
                 if not hmac.compare_digest(g("key"), get_settings()["api_key"]):
@@ -765,6 +813,11 @@ class H(BaseHTTPRequestHandler):
             else:
                 r = calc_price(g("weight", "0"), g("purity", "22K"), g("mtype", "percent"), g("mval", "0"), pricing["gst"], pricing["round_total"])
                 name = g("name", "Item")
+            if g("contact") or g("lead_name"):
+                try:
+                    add_lead(g("lead_name"), g("contact"), ch, name, g("source", "price"))
+                except Exception:
+                    pass
             return self.send(200, manychat(render_price(name, r, pricing), ch))
         except (ValueError, KeyError) as e:
             return self.err(400, str(e))
@@ -910,6 +963,32 @@ class H(BaseHTTPRequestHandler):
                 return self.err(404, "file nahi mili")
             with open(os.path.join(DAILY_DIR, n), "rb") as f:
                 return self.send(200, f.read(), "image/png", [("Content-Disposition", "attachment; filename=" + n)])
+        if ep == "/leads" and method == "GET":
+            st = (q.get("status") or [""])[0]
+            rows, counts, today = list_leads(st)
+            return self.send(200, {"leads": rows, "counts": counts, "today": today, "statuses": LEAD_STATUS})
+        if ep == "/leads.csv" and method == "GET":
+            rows, _, _ = list_leads(None, 5000)
+            out = io.StringIO(); w = csv.writer(out)
+            w.writerow(["time", "name", "contact", "channel", "interest", "source", "status", "note"])
+            for r in rows:
+                w.writerow([datetime.fromtimestamp(r["ts"], IST).strftime("%Y-%m-%d %H:%M")] + [r[k] for k in ("name", "contact", "channel", "interest", "source", "status", "note")])
+            return self.send(200, out.getvalue().encode("utf-8-sig"), "text/csv; charset=utf-8", [("Content-Disposition", "attachment; filename=leads.csv")])
+        if ep == "/leads/add" and method == "POST":
+            b = self.body()
+            lid, new = add_lead(b.get("name"), b.get("contact"), b.get("channel", "walk-in"), b.get("interest"), b.get("source", "manual"))
+            return self.send(200, {"ok": True, "id": lid})
+        m = re.match(r"^/leads/(\d+)$", ep)
+        if m and method == "PUT":
+            b = self.body()
+            c = ldb()
+            if "status" in b:
+                if b["status"] not in LEAD_STATUS: raise ValueError("status galat")
+                c.execute("UPDATE leads SET status=? WHERE id=?", (b["status"], int(m.group(1))))
+            if "note" in b:
+                c.execute("UPDATE leads SET note=? WHERE id=?", (str(b["note"])[:300], int(m.group(1))))
+            c.commit(); c.close()
+            return self.send(200, {"ok": True})
         if ep == "/settings":
             s = get_settings()
             if method == "GET":
