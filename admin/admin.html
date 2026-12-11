@@ -262,7 +262,7 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
  <label>Screen par neeche ki line (khali = image wala note)</label><input id="rnote" value="${esc(rc.cfg.note||"")}" maxlength="80" placeholder="Live bhav ke liye comment karein: BHAV">
  <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="b g" id="rcta">Comment wali line jodo</button><button class="b g" id="rdef">Default script</button><button class="b" id="rvs">Awaaz + script save</button></div></div>
  <div class="card"><h2>Preview</h2><div style="text-align:center"><img id="ipv" style="max-width:100%;max-height:78vh;border-radius:12px;border:1px solid var(--line)"></div>
- <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="b g" id="irf">Refresh</button><a id="idl"><button class="b" type="button">Download PNG</button></a></div></div>
+ <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="b g" id="irf">Refresh</button><label style="align-self:center"><input type="checkbox" id="iar" checked> Auto refresh (har 30 sec)</label><span class="sm" id="iat" style="align-self:center"></span><a id="idl"><button class="b" type="button">Download PNG</button></a></div></div>
  <div class="card"><h2>Public link (ManyChat / kahin bhi)</h2><div class="sm">Ye link hamesha taaza bhav ki image deta hai.</div>
  <div class="sm" style="word-break:break-all;margin-top:6px"><code id="ilk"></code></div><button class="b g" id="icp" style="margin-top:8px">Copy</button></div>
  <div class="card"><h2>Pichli images</h2>${dl.files.length?`<div style="overflow-x:auto"><table>${dl.files.map(n=>`<tr><td>${esc(n)}</td><td class=n><a href="/admin/api/daily/${n}">Download</a></td></tr>`).join("")}</table></div>`:`<div class="sm">Abhi koi nahi.</div>`}</div>`;
@@ -301,8 +301,10 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
  $("#rsv").onclick=async()=>{try{await api("/imgcfg",{method:"PUT",body:{reel:$("#irl").checked,voice:$("#ivo").checked}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
  $("#rrun").onclick=async()=>{try{await api("/reel/run",{method:"POST"});toast("Reel ban rahi hai, 1-3 minute lagenge");setTimeout(rdraw,1500)}catch(e){toast(e.message,1)}};
  const q=()=>`fmt=${$("#if").value}&theme=${$("#it").value}&heading=${encodeURIComponent($("#ih").value)}&note=${encodeURIComponent($("#in").value)}&show_18k=${$("#i18").checked?1:0}&show_silver=${$("#isv").checked?1:0}`;
- const pv=()=>{$("#ipv").src="/admin/api/image?"+q()+"&t="+Date.now();$("#idl").href="/admin/api/image?"+q()+"&dl=1";$("#ilk").textContent=`${location.origin}/rate-image.png?key=${key}&fmt=${$("#if").value}`};
+ const pv=()=>{$("#iat").textContent="Taaza: "+new Date().toLocaleTimeString("en-IN");$("#ipv").src="/admin/api/image?"+q()+"&t="+Date.now();$("#idl").href="/admin/api/image?"+q()+"&dl=1";$("#ilk").textContent=`${location.origin}/rate-image.png?key=${key}&fmt=${$("#if").value}`};
  ["if","it","i18","isv"].forEach(i=>$("#"+i).onchange=pv);$("#irf").onclick=pv;
+ if(window._iarT)clearInterval(window._iarT);
+ window._iarT=setInterval(()=>{if(!$("#ipv")){clearInterval(window._iarT);return}if($("#iar").checked&&!document.hidden)pv()},30000);
  $("#ih").onchange=$("#in").onchange=pv;pv();
  $("#icp").onclick=()=>navigator.clipboard.writeText($("#ilk").textContent).then(()=>toast("Copy ho gaya"));
  $("#isv2").onclick=async()=>{try{await api("/imgcfg",{method:"PUT",body:{theme:$("#it").value,heading:$("#ih").value,note:$("#in").value,show_18k:$("#i18").checked,show_silver:$("#isv").checked,enabled:$("#ien").checked,time:$("#itm").value}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
