@@ -1,5 +1,5 @@
 # Roz ka animated reel (1080x1920, Hindi awaaz). Pillow + ffmpeg chahiye. TTS: Google translate_tts (free, unofficial).
-import os, io, math, subprocess, tempfile, shutil, struct, wave, urllib.request, urllib.parse
+import os, io, math, subprocess, tempfile, shutil, struct, wave, urllib.request, urllib.parse, urllib.error
 from PIL import Image, ImageDraw, ImageChops
 import rateimage as ri
 
@@ -29,18 +29,29 @@ def hindi_num(n):
         parts.append(ONES[n])
     return " ".join(parts)
 
-def script(rates, day, cfg):
-    """[(key, text)] - har vaakya ke hisaab se card aata hai."""
-    d, m = day.day, MONTHS[day.month - 1]
-    seg = [("intro", "नमस्कार! श्री एस एस ज्वेलर्स, जावरा। आज %s %s का भाव।" % (hindi_num(d), m))]
-    seg.append(("g24", "सोना चौबीस कैरेट, %s रुपये।" % hindi_num(rates["g24"])))
-    seg.append(("j22", "ज्वेलरी बाईस कैरेट, %s रुपये।" % hindi_num(rates["j22"])))
-    if cfg.get("show_18k", True):
-        seg.append(("j18", "ज्वेलरी अठारह कैरेट, %s रुपये।" % hindi_num(rates["j18"])))
-    if cfg.get("show_silver", True):
-        seg.append(("silver", "चाँदी, %s रुपये किलो।" % hindi_num(rates["silver"])))
-    seg.append(("outro", "भाव हर पल बदलते हैं। पक्का भाव दुकान पर पूछें।"))
-    return seg
+DEFAULT_SCRIPT = {
+    "intro": "नमस्कार! श्री एस एस ज्वेलर्स, जावरा। आज {date} का भाव।",
+    "g24": "सोना चौबीस कैरेट, {rate} रुपये।",
+    "j22": "ज्वेलरी बाईस कैरेट, {rate} रुपये।",
+    "j18": "ज्वेलरी अठारह कैरेट, {rate} रुपये।",
+    "silver": "चाँदी, {rate} रुपये किलो।",
+    "outro": "भाव हर पल बदलते हैं। पक्का भाव दुकान पर पूछें।",
+}
+
+def script(rates, day, cfg, rc=None):
+    """[(key, text)] - har vaakya ke hisaab se card aata hai. rc['script'] se text badal sakta hai."""
+    T = dict(DEFAULT_SCRIPT)
+    T.update({k: v for k, v in ((rc or {}).get("script") or {}).items() if k in T and str(v).strip()})
+    date = "%s %s" % (hindi_num(day.day), MONTHS[day.month - 1])
+    seg = [("intro", T["intro"].replace("{date}", date))]
+    for k in ("g24", "j22", "j18", "silver"):
+        if k == "j18" and not cfg.get("show_18k", True):
+            continue
+        if k == "silver" and not cfg.get("show_silver", True):
+            continue
+        seg.append((k, T[k].replace("{rate}", hindi_num(rates[k]))))
+    seg.append(("outro", T["outro"]))
+    return [(k, t) for k, t in seg if t.strip()]
 
 def ffbin(name):
     for p in (os.path.join(HERE, "bin", name), "/opt/ssadmin/bin/" + name):
@@ -51,8 +62,9 @@ def ffbin(name):
 def have_ffmpeg():
     return bool(ffbin("ffmpeg") and ffbin("ffprobe"))
 
-def tts(text, path):
-    """Google translate_tts (hi). True = ban gayi. Kisi bhi gadbad par False (reel bina awaaz ke banegi)."""
+LAST_ERR = {"msg": ""}
+
+def tts_google(text, path):
     try:
         q = urllib.parse.urlencode({"ie": "UTF-8", "q": text, "tl": "hi", "client": "tw-ob", "ttsspeed": "1"})
         req = urllib.request.Request("https://translate.google.com/translate_tts?" + q, headers={"User-Agent": "Mozilla/5.0"})
@@ -62,8 +74,70 @@ def tts(text, path):
             return False
         open(path, "wb").write(data)
         return True
-    except Exception:
+    except Exception as e:
+        LAST_ERR["msg"] = "google tts: " + str(e)[:80]
         return False
+
+def tts_eleven(text, path, key, voice_id, model="eleven_multilingual_v2"):
+    import json
+    try:
+        body = json.dumps({"text": text, "model_id": model,
+                           "voice_settings": {"stability": 0.5, "similarity_boost": 0.8, "style": 0.2, "use_speaker_boost": True}}).encode()
+        req = urllib.request.Request("https://api.elevenlabs.io/v1/text-to-speech/%s?output_format=mp3_44100_128" % urllib.parse.quote(voice_id, safe=""),
+                                     data=body, method="POST",
+                                     headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/mpeg"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read()
+        if len(data) < 1500:
+            LAST_ERR["msg"] = "elevenlabs: bahut chhoti audio mili"
+            return False
+        open(path, "wb").write(data)
+        return True
+    except urllib.error.HTTPError as e:
+        try:
+            d = json.loads(e.read().decode("utf-8", "replace"))
+            det = d.get("detail")
+            det = det.get("message") if isinstance(det, dict) else det
+        except Exception:
+            det = ""
+        LAST_ERR["msg"] = "elevenlabs %s: %s" % (e.code, str(det)[:140])
+        return False
+    except Exception as e:
+        LAST_ERR["msg"] = "elevenlabs: " + str(e)[:100]
+        return False
+
+def deepen(src, dst):
+    """Google ki awaaz ko bhari (male jaisi) banata hai: pitch neeche, raftaar wahi."""
+    subprocess.run([ffbin("ffmpeg"), "-y", "-v", "error", "-i", src, "-filter:a", "asetrate=44100*0.80,aresample=44100,atempo=1.25", dst], check=True, timeout=60)
+
+def synth(text, path, rc):
+    """rc: engine ('google'/'eleven'), gender ('female'/'male'), eleven_key, eleven_voice_female/male. True = path par audio ban gayi."""
+    rc = rc or {}
+    gender = rc.get("gender", "female")
+    if rc.get("engine") == "eleven" and rc.get("eleven_key"):
+        vid = rc.get("eleven_voice_male" if gender == "male" else "eleven_voice_female")
+        if vid and tts_eleven(text, path, rc["eleven_key"], vid, rc.get("eleven_model") or "eleven_multilingual_v2"):
+            rc["_used"] = "eleven"
+            return True
+        if not vid:
+            LAST_ERR["msg"] = "elevenlabs voice chuni nahi gayi"
+        rc["_fallback"] = True   # Google par girna
+    mp3 = path + ".g.mp3"
+    if not tts_google(text, mp3):
+        return False
+    if gender == "male":
+        try:
+            deepen(mp3, path)
+            os.remove(mp3)
+        except Exception:
+            os.replace(mp3, path)
+    else:
+        os.replace(mp3, path)
+    rc["_used"] = "google"
+    return True
+
+def tts(text, path):
+    return tts_google(text, path)
 
 def duration(path):
     out = subprocess.run([ffbin("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path],
@@ -101,18 +175,19 @@ def build_layers(rates, cfg, when):
         cards.append({"y": y - 4, "img": crop, "label": label, "mask": mask})
     return base, cards
 
-def make_reel(rates, cfg, when, day, out_path, voice=True, progress=None):
+def make_reel(rates, cfg, when, day, out_path, voice=True, progress=None, rc=None):
     """Return dict(ok, voice, seconds). Kai minute CPU le sakta hai."""
     if not have_ffmpeg():
         raise RuntimeError("ffmpeg install nahi hai")
     tmp = tempfile.mkdtemp(prefix="reel_")
     try:
-        segs = script(rates, day, cfg)
+        segs = script(rates, day, cfg, rc)
+        rc = rc if rc is not None else {}
         # --- awaaz
         wavs, durs, voiced = [], [], True
         for i, (key, text) in enumerate(segs):
             mp3 = os.path.join(tmp, "s%d.mp3" % i)
-            if voice and tts(text, mp3):
+            if voice and synth(text, mp3, rc):
                 try:
                     fast = os.path.join(tmp, "f%d.wav" % i)
                     subprocess.run([ffbin("ffmpeg"), "-y", "-v", "error", "-i", mp3, "-filter:a", "atempo=%.2f" % SPEED, "-ar", "44100", "-ac", "1", fast], check=True, timeout=60)
@@ -198,6 +273,6 @@ def make_reel(rates, cfg, when, day, out_path, voice=True, progress=None):
         finally:
             if p.poll() is None:
                 p.kill()
-        return {"ok": True, "voice": voiced, "seconds": round(total, 1)}
+        return {"ok": True, "voice": voiced, "seconds": round(total, 1), "engine": rc.get("_used", "") if voiced else "", "fallback": bool(rc.get("_fallback")), "err": LAST_ERR["msg"] if (rc.get("_fallback") or not voiced) else ""}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

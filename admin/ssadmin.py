@@ -704,6 +704,56 @@ def run_daily(day=None):
     jsave("daily_state.json", {"date": day, "time": int(time.time())})
     return day
 
+DEFAULT_REELCFG = {"engine": "google", "gender": "female", "eleven_voice_female": "", "eleven_voice_male": "",
+                   "eleven_voice_female_name": "", "eleven_voice_male_name": "", "note": "", "script": {}}
+
+def get_reelcfg():
+    c = json.loads(json.dumps(DEFAULT_REELCFG))
+    for k, v in jload("reelcfg.json", {}).items():
+        if k in c:
+            c[k] = v
+    return c
+
+def clean_reelcfg(b, base=None):
+    c = base or get_reelcfg()
+    if "engine" in b:
+        if b["engine"] not in ("google", "eleven"): raise ValueError("engine google ya eleven")
+        c["engine"] = b["engine"]
+    if "gender" in b:
+        if b["gender"] not in ("female", "male"): raise ValueError("gender female ya male")
+        c["gender"] = b["gender"]
+    for k in ("eleven_voice_female", "eleven_voice_male"):
+        if k in b:
+            v = str(b[k]).strip()
+            if v and not re.match(r"^[A-Za-z0-9]{10,40}$", v): raise ValueError("voice id galat")
+            c[k] = v
+    for k in ("eleven_voice_female_name", "eleven_voice_male_name"):
+        if k in b: c[k] = str(b[k])[:60]
+    if "note" in b:
+        if len(str(b["note"])) > 80: raise ValueError("on-screen line max 80 akshar")
+        c["note"] = str(b["note"])
+    if "script" in b:
+        sc = {}
+        for k in ("intro", "g24", "j22", "j18", "silver", "outro"):
+            v = str((b["script"] or {}).get(k, "")).strip()
+            if len(v) > 220: raise ValueError(k + " bahut lamba (max 220 akshar)")
+            if v: sc[k] = v
+        c["script"] = sc
+    return c
+
+def eleven_req(path, key, data=None, accept="application/json"):
+    req = urllib.request.Request("https://api.elevenlabs.io" + path, data=data, method="POST" if data is not None else "GET",
+                                 headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": accept})
+    try:
+        with urllib.request.urlopen(req, timeout=40) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        try:
+            d = json.loads(e.read().decode("utf-8", "replace")); det = d.get("detail"); det = det.get("message") if isinstance(det, dict) else det
+        except Exception:
+            det = ""
+        raise RuntimeError("ElevenLabs %s: %s" % (e.code, str(det)[:160]))
+
 reel_state = {"running": False, "progress": 0.0, "err": "", "info": None, "day": ""}
 
 def reel_ready():
@@ -727,8 +777,12 @@ def run_reel(day=None):
             when = datetime.now(IST).strftime("%d %B %Y  \u00b7  %I:%M %p").lstrip("0")
             out = os.path.join(DAILY_DIR, "%s-reel.mp4" % day)
             tmpo = out + ".part.mp4"
+            rc = get_reelcfg()
+            rc["eleven_key"] = get_settings().get("eleven_key", "")
+            if rc.get("note"):
+                cfg = dict(cfg); cfg["note"] = rc["note"]
             info = reel.make_reel(d, cfg, when, datetime.strptime(day, "%Y-%m-%d").date(), tmpo, voice=cfg.get("voice", True),
-                                  progress=lambda p: reel_state.update(progress=round(p, 2)))
+                                  progress=lambda p: reel_state.update(progress=round(p, 2)), rc=rc)
             os.replace(tmpo, out)
             reel_state["info"] = info
             jsave("reel_state.json", {"date": day, "time": int(time.time()), **info})
@@ -1064,6 +1118,32 @@ class H(BaseHTTPRequestHandler):
             if method == "PUT":
                 jsave("imgcfg.json", clean_imgcfg(self.body()))
                 return self.send(200, {"ok": True})
+        if ep == "/reelcfg":
+            if method == "GET":
+                c = get_reelcfg()
+                return self.send(200, {"cfg": c, "default_script": reel.DEFAULT_SCRIPT if reel else {}, "eleven_key_set": bool(get_settings().get("eleven_key"))})
+            if method == "PUT":
+                jsave("reelcfg.json", clean_reelcfg(self.body()))
+                return self.send(200, {"ok": True})
+        if ep == "/eleven/voices" and method == "POST":
+            k = get_settings().get("eleven_key", "")
+            if not k:
+                raise RuntimeError("pehle ElevenLabs key save karo")
+            j = json.loads(eleven_req("/v1/voices", k))
+            out = []
+            for v in j.get("voices", []):
+                lb = v.get("labels") or {}
+                out.append({"id": v.get("voice_id"), "name": v.get("name"), "gender": lb.get("gender", ""), "accent": lb.get("accent", ""),
+                            "use": lb.get("use_case", ""), "cat": v.get("category", "")})
+            return self.send(200, {"voices": out})
+        if ep == "/eleven/sample" and method == "GET":
+            k = get_settings().get("eleven_key", "")
+            vid = (q.get("voice") or [""])[0]
+            if not k or not re.match(r"^[A-Za-z0-9]{10,40}$", vid):
+                raise ValueError("key ya voice galat")
+            body = json.dumps({"text": "नमस्कार! श्री एस एस ज्वेलर्स, जावरा में आपका स्वागत है।", "model_id": "eleven_multilingual_v2"}).encode()
+            audio = eleven_req("/v1/text-to-speech/%s?output_format=mp3_44100_128" % vid, k, body, "audio/mpeg")
+            return self.send(200, audio, "audio/mpeg")
         if ep == "/reel/run" and method == "POST":
             if not reel_ready():
                 raise RuntimeError("Reel ke liye ffmpeg chahiye (installer chalao)")
@@ -1113,7 +1193,7 @@ class H(BaseHTTPRequestHandler):
             if method == "GET":
                 return self.send(200, {"api_key": s["api_key"], "github_token_set": bool(s["github_token"]),
                                        "github_repo": s["github_repo"], "github_branch": s["github_branch"],
-                                       "markup": {k: s["calc"][k] for k in ("g24_add", "silver_add", "mk_step")}, "backup_feeds": s["backup_feeds"], "feed_events": jload("feed_events.json", [])[-8:]})
+                                       "eleven_key_set": bool(s.get("eleven_key")), "markup": {k: s["calc"][k] for k in ("g24_add", "silver_add", "mk_step")}, "backup_feeds": s["backup_feeds"], "feed_events": jload("feed_events.json", [])[-8:]})
             if method == "PUT":
                 b = self.body()
                 if "github_token" in b:
@@ -1124,6 +1204,10 @@ class H(BaseHTTPRequestHandler):
                 if "github_branch" in b:
                     if not re.match(r"^[\w./-]+$", str(b["github_branch"])): raise ValueError("branch galat")
                     s["github_branch"] = b["github_branch"]
+                if "eleven_key" in b:
+                    ek = str(b["eleven_key"]).strip()
+                    if ek and not re.match(r"^[A-Za-z0-9_\-]{20,120}$", ek): raise ValueError("ElevenLabs key ka format galat")
+                    s["eleven_key"] = ek
                 if "markup" in b:
                     mk = b["markup"]
                     for k, lo, hi in (("g24_add", -5000, 5000), ("silver_add", -20000, 20000), ("mk_step", 1, 1000)):
