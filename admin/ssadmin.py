@@ -887,7 +887,7 @@ def ig_loop():
         time.sleep(30)
         try:
             c = get_igpost()
-            if c["enabled"] and c.get("reel"):
+            if c.get("reel"):
                 n0 = datetime.now(IST); t0 = n0.strftime("%Y-%m-%d")
                 if c.get("reel_last_date") != t0 and n0.strftime("%H:%M") >= c["reel_time"] and os.path.exists(os.path.join(DAILY_DIR, t0 + "-reel.mp4")) \
                         and not (int(c.get("reel_tries", 0)) >= 3 and c.get("reel_last_try") == t0):
