@@ -795,12 +795,12 @@ def run_reel(day=None):
 
 # ---------------------------------------------------------------- instagram auto post
 IG_API = "https://graph.facebook.com/v21.0"
-DEFAULT_IGPOST = {"enabled": False, "time": "09:30", "fmt": "post",
+DEFAULT_IGPOST = {"enabled": False, "time": "09:30", "fmt": "post", "reel": False, "reel_time": "10:30",
     "caption": "\U0001F64F Shree S S Jewellers, Jaora\nAaj ka live bhav ({date})\n\n24K sona: {g24}\n22K jewellery: {j22}\n18K jewellery: {j18}\nChandi: {silver}/kg\n\nBhav GST aur making ke bina. Live bhav ke liye 'bhav' comment ya DM karein.\n\U0001F4CD Jineshwar Market, Azad Chowk, Jaora\n#goldrate #silverrate #jaora #shreesjewellers #todaygoldrate"}
 
 def get_igpost():
     c = dict(DEFAULT_IGPOST)
-    c.update({k: v for k, v in jload("igpost.json", {}).items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries")})
+    c.update({k: v for k, v in jload("igpost.json", {}).items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries", "reel_last_date", "reel_tries", "reel_last_try")})
     return c
 
 def ig_caption(tpl):
@@ -853,10 +853,51 @@ def ig_publish_now(host=None):
         time.sleep(3)
     return ig_call("/%s/media_publish" % uid, {"creation_id": cid}, tok).get("id")
 
+def ig_reel_now(host=None, day=None):
+    s = get_settings()
+    tok, uid = s.get("ig_token", ""), s.get("ig_user_id", "")
+    if not tok or not uid:
+        raise ValueError("Instagram token aur user id pehle save karo")
+    day = day or datetime.now(IST).strftime("%Y-%m-%d")
+    if not os.path.exists(os.path.join(DAILY_DIR, day + "-reel.mp4")):
+        raise ValueError("aaj ki reel abhi bani nahi")
+    host = host or s.get("public_host") or "201-18-204-13.sslip.io"
+    vid = "https://%s/rate-reel.mp4?key=%s&d=%s" % (host, s["api_key"], day)
+    c = get_igpost()
+    cid = ig_call("/%s/media" % uid, {"media_type": "REELS", "video_url": vid, "share_to_feed": "true", "caption": ig_caption(c["caption"])}, tok)["id"]
+    for _ in range(60):
+        st = ig_call("/%s?fields=status_code" % cid, None, tok).get("status_code")
+        if st == "FINISHED":
+            break
+        if st in ("ERROR", "EXPIRED"):
+            raise RuntimeError("Instagram reel process nahi kar paya (%s)" % st)
+        time.sleep(5)
+    else:
+        raise RuntimeError("reel process hone mein bahut der lagi")
+    return ig_call("/%s/media_publish" % uid, {"creation_id": cid}, tok).get("id")
+
+def ig_save(c):
+    jsave("igpost.json", {k: v for k, v in c.items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries", "last_try", "reel_last_date", "reel_tries", "reel_last_try")})
+
 def ig_loop():
     while True:
         time.sleep(30)
         try:
+            c = get_igpost()
+            if c["enabled"] and c.get("reel"):
+                n0 = datetime.now(IST); t0 = n0.strftime("%Y-%m-%d")
+                if c.get("reel_last_date") != t0 and n0.strftime("%H:%M") >= c["reel_time"] and os.path.exists(os.path.join(DAILY_DIR, t0 + "-reel.mp4")) \
+                        and not (int(c.get("reel_tries", 0)) >= 3 and c.get("reel_last_try") == t0):
+                    try:
+                        rid = ig_reel_now()
+                        c.update({"reel_last_date": t0, "reel_tries": 0, "last_result": "reel ok " + n0.strftime("%H:%M") + " id " + str(rid)})
+                        print("[ssadmin] instagram reel post ho gayi:", rid, flush=True)
+                    except Exception as e:
+                        c["reel_tries"] = (int(c.get("reel_tries", 0)) + 1) if c.get("reel_last_try") == t0 else 1
+                        c["reel_last_try"] = t0
+                        c["last_result"] = "reel error " + n0.strftime("%H:%M") + ": " + str(e)[:200]
+                        print("[ssadmin] instagram reel error:", e, flush=True)
+                    ig_save(c)
             c = get_igpost()
             if not (c["enabled"] and IMG_OK and feed_fresh()):
                 continue
@@ -874,7 +915,7 @@ def ig_loop():
                 c["last_result"] = "error " + now.strftime("%H:%M") + ": " + str(e)[:200]
                 print("[ssadmin] instagram post error:", e, flush=True)
                 time.sleep(120)
-            keep = {k: v for k, v in c.items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries", "last_try")}
+            keep = {k: v for k, v in c.items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries", "last_try", "reel_last_date", "reel_tries", "reel_last_try")}
             jsave("igpost.json", keep)
         except Exception as e:
             print("[ssadmin] ig_loop error:", e, flush=True)
@@ -1321,12 +1362,21 @@ class H(BaseHTTPRequestHandler):
                     c["fmt"] = b["fmt"]
                 if "caption" in b:
                     c["caption"] = str(b["caption"])[:2000]
-                jsave("igpost.json", {k: v for k, v in c.items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries", "last_try")})
+                if "reel" in b: c["reel"] = bool(b["reel"])
+                if "reel_time" in b:
+                    if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(b["reel_time"])): raise ValueError("reel time HH:MM ho")
+                    c["reel_time"] = b["reel_time"]
+                jsave("igpost.json", {k: v for k, v in c.items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries", "last_try", "reel_last_date", "reel_tries", "reel_last_try")})
                 return self.send(200, {"ok": True})
+        if ep == "/igpost/test-reel" and method == "POST":
+            rid = ig_reel_now(self.headers.get("X-Forwarded-Host") or self.headers.get("Host"))
+            c = get_igpost(); c["last_result"] = "test reel ok " + datetime.now(IST).strftime("%H:%M") + " id " + str(rid)
+            ig_save(c)
+            return self.send(200, {"ok": True, "id": rid})
         if ep == "/igpost/test" and method == "POST":
             pid = ig_publish_now(self.headers.get("X-Forwarded-Host") or self.headers.get("Host"))
             c = get_igpost(); c["last_result"] = "test ok " + datetime.now(IST).strftime("%H:%M") + " id " + str(pid)
-            jsave("igpost.json", {k: v for k, v in c.items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries", "last_try")})
+            jsave("igpost.json", {k: v for k, v in c.items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries", "last_try", "reel_last_date", "reel_tries", "reel_last_try")})
             return self.send(200, {"ok": True, "id": pid})
         if ep == "/settings":
             s = get_settings()
