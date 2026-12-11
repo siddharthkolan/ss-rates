@@ -65,7 +65,7 @@ function go(t){tab=t;clearInterval(timer);document.querySelectorAll("#nav button
 async function vDash(){
  const draw=async()=>{const s=await api("/status");STATUS=s;const d=s.derived;
   const card=(t,v,u)=>`<div class="card"><div class="sm">${t}</div><div class="big">${v==null?"-":"₹"+fmt(v)}</div><div class="sm">${u}</div></div>`;
-  $("#view").innerHTML=`<div class="card"><span class="pill ${s.feed.ok?"ok":"bad"}">${s.feed.ok?"Feed live":"Feed band"}</span>
+  $("#view").innerHTML=`<div class="card"><span class="pill ${s.feed.ok?"ok":"bad"}">${s.feed.ok?"Feed live"+(s.feed.src&&s.feed.src!=="primary"?" ("+esc(s.feed.src)+")":""):"Feed band"}</span>
   <span class="sm"> &nbsp;${s.feed.age!=null?"aakhri update "+s.feed.age+"s pehle":""} ${esc(s.feed.err)}</span>
   <div class="sm" style="margin-top:6px">Feed: ${esc(s.feed_url)}</div></div>
   <div class="grid">${card("Sona 24K",d.g24,"per 10 gram")}${card("Jewellery 22K",d.j22,"per 10 gram (₹100 round)")}${card("Jewellery 18K",d.j18,"per 10 gram (₹100 round)")}${card("Chandi",d.silver,"per kg")}</div>
@@ -217,11 +217,23 @@ async function vImg(){const r=await api("/imgcfg"),key=(await api("/settings")).
  <h3>Roz apne aap banao</h3><div class="row"><label><input type="checkbox" id="ien" ${c.enabled?"checked":""}> Chalu</label><div><label>Samay (IST, 24 ghante, jaise 10:00)</label><input id="itm" value="${esc(c.time)}" maxlength="5"></div></div>
  <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="b" id="isv2">Settings save</button><button class="b g" id="irun">Abhi aaj ki image banao</button></div>
  <div class="sm" style="margin-top:8px">${r.state?"Aakhri auto-image: "+esc(r.state.date):"Abhi tak auto-image nahi bani."}</div></div>
+ <div class="card"><h2>Festival / khaas din</h2><div class="sm">Us tareekh par roz wali image ka heading, note aur theme apne aap badal jata hai. Tareekh <b>MM-DD</b> likho to har saal, <b>YYYY-MM-DD</b> likho to sirf ek baar.</div>
+ <div id="fl" style="margin-top:8px"></div>
+ <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="b g" id="fadd">+ Din jodo</button><button class="b g" id="fpre">Fixed tareekh wale jod do</button><button class="b" id="fsv">Festival save</button></div>
+ <div class="sm" style="margin-top:6px">Dhanteras, Diwali, Akshaya Tritiya jaise din ki tareekh saal-dar-saal badalti hai, unhe YYYY-MM-DD se daalo.</div></div>
  <div class="card"><h2>Preview</h2><div style="text-align:center"><img id="ipv" style="max-width:100%;max-height:78vh;border-radius:12px;border:1px solid var(--line)"></div>
  <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="b g" id="irf">Refresh</button><a id="idl"><button class="b" type="button">Download PNG</button></a></div></div>
  <div class="card"><h2>Public link (ManyChat / kahin bhi)</h2><div class="sm">Ye link hamesha taaza bhav ki image deta hai.</div>
  <div class="sm" style="word-break:break-all;margin-top:6px"><code id="ilk"></code></div><button class="b g" id="icp" style="margin-top:8px">Copy</button></div>
  <div class="card"><h2>Pichli images</h2>${dl.files.length?`<div style="overflow-x:auto"><table>${dl.files.map(n=>`<tr><td>${esc(n)}</td><td class=n><a href="/admin/api/daily/${n}">Download</a></td></tr>`).join("")}</table></div>`:`<div class="sm">Abhi koi nahi.</div>`}</div>`;
+ let FS=(c.festivals||[]).slice();
+ const drawF=()=>{$("#fl").innerHTML=FS.length?FS.map((f,i)=>`<div class="row" style="margin-bottom:6px;align-items:flex-end"><div><label>Tareekh</label><input data-i="${i}" data-k="date" value="${esc(f.date)}" style="width:120px"></div><div><label>Heading</label><input data-i="${i}" data-k="heading" value="${esc(f.heading)}" maxlength="24"></div><div><label>Note</label><input data-i="${i}" data-k="note" value="${esc(f.note||"")}" maxlength="80"></div><div><label>Theme</label><select data-i="${i}" data-k="theme"><option value="">Wahi</option><option value="dark" ${f.theme=="dark"?"selected":""}>Dark</option><option value="ivory" ${f.theme=="ivory"?"selected":""}>Ivory</option></select></div><button class="b r" data-del="${i}">X</button></div>`).join(""):`<div class="sm">Abhi koi nahi.</div>`;
+  document.querySelectorAll("#fl [data-k]").forEach(e=>e.onchange=()=>{FS[+e.dataset.i][e.dataset.k]=e.value});
+  document.querySelectorAll("#fl [data-del]").forEach(e=>e.onclick=()=>{FS.splice(+e.dataset.del,1);drawF()})};
+ drawF();
+ $("#fadd").onclick=()=>{FS.push({date:"",heading:"",note:"",theme:""});drawF()};
+ $("#fpre").onclick=()=>{[["01-01","NAYA SAAL MUBARAK"],["01-26","GANTANTRA DIWAS"],["08-15","SWATANTRATA DIWAS"]].forEach(([d,h])=>{if(!FS.some(f=>f.date===d))FS.push({date:d,name:h,heading:h,note:"",theme:""})});drawF()};
+ $("#fsv").onclick=async()=>{try{FS.forEach(f=>f.name=f.name||f.heading);await api("/imgcfg",{method:"PUT",body:{festivals:FS}});toast("Festival save ho gaye")}catch(e){toast(e.message,1)}};
  const q=()=>`fmt=${$("#if").value}&theme=${$("#it").value}&heading=${encodeURIComponent($("#ih").value)}&note=${encodeURIComponent($("#in").value)}&show_18k=${$("#i18").checked?1:0}&show_silver=${$("#isv").checked?1:0}`;
  const pv=()=>{$("#ipv").src="/admin/api/image?"+q()+"&t="+Date.now();$("#idl").href="/admin/api/image?"+q()+"&dl=1";$("#ilk").textContent=`${location.origin}/rate-image.png?key=${key}&fmt=${$("#if").value}`};
  ["if","it","i18","isv"].forEach(i=>$("#"+i).onchange=pv);$("#irf").onclick=pv;
@@ -236,12 +248,17 @@ async function vAcct(){const s=await api("/settings"),st=await api("/status");
  <div class="row"><div><label>Token ${s.github_token_set?"(set hai - badalne ke liye naya daalo)":"(abhi set nahi)"}</label><input type="password" id="gt" autocomplete="off"></div>
  <div><label>Repo</label><input id="gr" value="${esc(s.github_repo)}"></div><div><label>Branch</label><input id="gb" value="${esc(s.github_branch)}"></div></div>
  <div style="margin-top:10px"><button class="b" id="gsv">Save</button> <button class="b g" id="gts">Connection test</button></div></div>
+ <div class="card"><h2>Backup rate feed</h2><div class="sm">Ratnam band ho to panel apne aap in links par chala jata hai (ek line mein ek, max 3). Link ka format Ratnam jaisa hi hona chahiye (wahi rate IDs).</div>
+ <textarea id="bf" rows="3" style="width:100%" placeholder="https://...">${esc((s.backup_feeds||[]).join("\n"))}</textarea>
+ <div style="margin-top:8px"><button class="b" id="bfs">Save backup</button></div>
+ ${(s.feed_events||[]).length?`<div class="sm" style="margin-top:8px">Pichle badlav: ${s.feed_events.slice().reverse().map(e=>esc(new Date(e.t*1000).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}))+" → "+esc(e.src)).join(" · ")}</div>`:""}</div>
  <div class="card"><h2>ManyChat API key</h2><div class="sm">/price link mein ye key lagti hai.</div><code>${esc(s.api_key)}</code><div style="margin-top:8px"><button class="b r" id="rk">Nayi key banao</button></div></div>
  <div class="card"><h2>Password badlo</h2><div class="row"><div><label>Purani</label><input type="password" id="op"></div><div><label>Nayi (8+ akshar)</label><input type="password" id="np"></div></div>
  <div style="margin-top:10px"><button class="b" id="pw">Badlo</button></div></div>
  <div class="card"><div class="sm">Panel v${esc(st.version)}</div><div style="margin-top:8px"><button class="b g" id="lo">Logout</button></div></div>`;
  $("#gsv").onclick=async()=>{try{const b={github_repo:$("#gr").value,github_branch:$("#gb").value};if($("#gt").value)b.github_token=$("#gt").value;await api("/settings",{method:"PUT",body:b});$("#gt").value="";toast("Save ho gaya")}catch(e){toast(e.message,1)}};
  $("#gts").onclick=async()=>{try{const j=await api("/github/test",{method:"POST"});toast(j.push?"OK: "+j.repo+" par push access hai":"Repo mila par push access nahi",!j.push)}catch(e){toast(e.message,1)}};
+ $("#bfs").onclick=async()=>{try{await api("/settings",{method:"PUT",body:{backup_feeds:$("#bf").value.split("\n")}});toast("Backup save ho gaya")}catch(e){toast(e.message,1)}};
  $("#rk").onclick=async()=>{if(!confirm("Purani key wale saare ManyChat links band ho jayenge. Pakka?"))return;await api("/settings",{method:"PUT",body:{regen_api_key:true}});vAcct()};
  $("#pw").onclick=async()=>{try{await api("/password",{method:"POST",body:{old:$("#op").value,new:$("#np").value}});toast("Password badal gaya, dobara login karo");setTimeout(showLogin,800)}catch(e){toast(e.message,1)}};
  $("#lo").onclick=async()=>{await api("/logout",{method:"POST"}).catch(()=>{});showLogin()}}

@@ -48,6 +48,7 @@ DEFAULT_SETTINGS = {
     "github_token": "",
     "github_repo": "siddharthkolan/ss-rates",
     "github_branch": "main",
+    "backup_feeds": [],
     "calc": {
         "gold24_id": "5873", "jewel_id": "5874", "silver_id": "5872",
         "gold24_div": 1.0, "jewel_div": 1.03, "silver_div": 1.0,
@@ -136,7 +137,7 @@ def valid_session(t):
         return bool(e and e > time.time())
 
 # ---------------------------------------------------------------- feed
-feed = {"rows": {}, "order": [], "ts": 0.0, "ok": False, "err": "starting"}
+feed = {"rows": {}, "order": [], "ts": 0.0, "ok": False, "err": "starting", "src": ""}
 
 def num(x):
     try:
@@ -161,19 +162,56 @@ def fetch_feed():
     with urllib.request.urlopen(req, timeout=6) as r:
         return r.read().decode("utf-8", "replace")
 
+def fetch_url(url):
+    req = urllib.request.Request(url + ("&" if "?" in url else "?") + "_=" + str(int(time.time() * 1000)), headers={"User-Agent": "SSAdmin/1.0"})
+    with urllib.request.urlopen(req, timeout=6) as r:
+        return r.read().decode("utf-8", "replace")
+
+def feed_sources():
+    out = [("primary", FEED_URL)]
+    for i, u in enumerate(get_settings().get("backup_feeds") or []):
+        out.append(("backup %d" % (i + 1), u))
+    return out
+
+def feed_valid(rows):
+    c = get_settings()["calc"]
+    return all(sell_of(rows, c[k]) for k in ("gold24_id", "jewel_id", "silver_id"))
+
 def feed_loop():
+    last_save = 0
     while True:
-        try:
-            rows, order = parse_feed(fetch_feed())
-            if not rows:
-                raise ValueError("feed mein koi row nahi")
-            with lock:
-                feed.update(rows=rows, order=order, ts=time.time(), ok=True, err="")
-        except Exception as e:
+        errs, got = [], False
+        for name, url in feed_sources():
+            try:
+                rows, order = parse_feed(fetch_url(url))
+                if not rows:
+                    raise ValueError("koi row nahi")
+                if not feed_valid(rows):
+                    raise ValueError("zaroori rate id nahi mili")
+                with lock:
+                    prev = feed.get("src")
+                    feed.update(rows=rows, order=order, ts=time.time(), ok=True, err="; ".join(errs), src=name)
+                if prev != name:
+                    print("[ssadmin] feed source:", name, flush=True)
+                    jsave("feed_events.json", (jload("feed_events.json", []) + [{"t": int(time.time()), "src": name, "err": "; ".join(errs)}])[-30:])
+                if time.time() - last_save > 60:
+                    jsave("lastgood.json", {"ts": time.time(), "rows": rows, "order": order})
+                    last_save = time.time()
+                got = True
+                break
+            except Exception as e:
+                errs.append("%s: %s" % (name, str(e)[:80]))
+        if not got:
             with lock:
                 feed["ok"] = False
-                feed["err"] = str(e)[:200]
+                feed["err"] = "; ".join(errs)[:300]
         time.sleep(3)
+
+def load_lastgood():
+    d = jload("lastgood.json", None)
+    if d and d.get("rows"):
+        with lock:
+            feed.update(rows=d["rows"], order=d["order"], ts=d["ts"], ok=False, err="restart ke baad purana data (live feed ka intezaar)")
 
 def feed_fresh():
     with lock:
@@ -481,13 +519,33 @@ def render_reply(template):
 
 # ---------------------------------------------------------------- daily rate image
 DEFAULT_IMG = {"enabled": True, "time": "10:00", "theme": "dark", "heading": "AAJ KA BHAV",
-               "note": "* GST aur making charges alag. Bhav pal-pal badalte hain.", "show_18k": True, "show_silver": True}
+               "note": "* GST aur making charges alag. Bhav pal-pal badalte hain.", "show_18k": True, "show_silver": True,
+               "festivals": []}
 DAILY_DIR = os.path.join(DATA, "daily")
 os.makedirs(DAILY_DIR, exist_ok=True)
 
 def get_imgcfg():
     c = dict(DEFAULT_IMG)
     c.update({k: v for k, v in jload("imgcfg.json", {}).items() if k in DEFAULT_IMG})
+    return c
+
+def festival_for(day, cfg):
+    """day = 'YYYY-MM-DD'. date 'YYYY-MM-DD' (ek baar) ya 'MM-DD' (har saal)."""
+    for f in cfg.get("festivals") or []:
+        d = f.get("date", "")
+        if d == day or d == day[5:]:
+            return f
+    return None
+
+def effective_cfg(cfg, day=None):
+    day = day or datetime.now(IST).strftime("%Y-%m-%d")
+    f = festival_for(day, cfg)
+    if not f:
+        return cfg
+    c = dict(cfg)
+    for k in ("heading", "note", "theme"):
+        if f.get(k):
+            c[k] = f[k]
     return c
 
 def clean_imgcfg(b, base=None):
@@ -507,6 +565,20 @@ def clean_imgcfg(b, base=None):
     if "note" in b:
         if len(str(b["note"])) > 80: raise ValueError("note max 80 akshar")
         c["note"] = str(b["note"])
+    if "festivals" in b:
+        fs = []
+        for f in (b["festivals"] or [])[:40]:
+            d = str(f.get("date", "")).strip()
+            if not re.match(r"^(\d{4}-)?(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$", d):
+                raise ValueError("tareekh YYYY-MM-DD ya MM-DD ho: " + d)
+            h = str(f.get("heading", "")).strip()
+            if not (0 < len(h) <= 24): raise ValueError("festival heading 1-24 akshar")
+            n = str(f.get("note", ""))
+            if len(n) > 80: raise ValueError("festival note max 80 akshar")
+            th = f.get("theme") or ""
+            if th not in ("", "dark", "ivory"): raise ValueError("theme dark ya ivory")
+            fs.append({"date": d, "name": str(f.get("name", h))[:40], "heading": h, "note": n, "theme": th})
+        c["festivals"] = fs
     return c
 
 def make_image(fmt, cfg=None):
@@ -518,7 +590,7 @@ def make_image(fmt, cfg=None):
     if not all(k in d for k in ("g24", "j22", "j18", "silver")):
         raise ValueError("rates abhi available nahi")
     when = datetime.now(IST).strftime("%d %B %Y  \u00b7  %I:%M %p").lstrip("0")
-    im = rateimage.render(fmt, d, cfg or get_imgcfg(), when)
+    im = rateimage.render(fmt, d, cfg or effective_cfg(get_imgcfg()), when)
     buf = io.BytesIO()
     im.save(buf, "PNG")
     return buf.getvalue()
@@ -531,7 +603,7 @@ def daily_files():
 
 def run_daily(day=None):
     day = day or datetime.now(IST).strftime("%Y-%m-%d")
-    cfg = get_imgcfg()
+    cfg = effective_cfg(get_imgcfg(), day)
     for fmt in ("post", "story", "square"):
         data = make_image(fmt, cfg)
         with open(os.path.join(DAILY_DIR, "%s-%s.png" % (day, fmt)), "wb") as f:
@@ -707,7 +779,7 @@ class H(BaseHTTPRequestHandler):
         if ep == "/status" and method == "GET":
             with lock:
                 rows = [feed["rows"][i] for i in feed["order"] if i in feed["rows"]]
-                st = {"ok": feed["ok"], "age": round(time.time() - feed["ts"], 1) if feed["ts"] else None, "err": feed["err"]}
+                st = {"src": feed.get("src", ""), "ok": feed["ok"], "age": round(time.time() - feed["ts"], 1) if feed["ts"] else None, "err": feed["err"]}
             s = get_settings()
             return self.send(200, {"feed": st, "rows": rows, "derived": derived(), "version": VERSION, "feed_url": FEED_URL,
                                    "github_token_set": bool(s["github_token"]), "github_repo": s["github_repo"],
@@ -819,7 +891,7 @@ class H(BaseHTTPRequestHandler):
             b = {k: g(k) for k in ("theme", "heading", "note") if g(k) is not None}
             for k in ("show_18k", "show_silver"):
                 if g(k) is not None: b[k] = g(k) == "1"
-            data = make_image(g("fmt") or "post", clean_imgcfg(b))
+            data = make_image(g("fmt") or "post", clean_imgcfg(b, effective_cfg(get_imgcfg()) if g("auto") else None))
             ex = [("Content-Disposition", "attachment; filename=rate-%s-%s.png" % (g("fmt") or "post", datetime.now(IST).strftime("%Y-%m-%d")))] if g("dl") else []
             return self.send(200, data, "image/png", ex)
         if ep == "/imgcfg":
@@ -842,7 +914,8 @@ class H(BaseHTTPRequestHandler):
             s = get_settings()
             if method == "GET":
                 return self.send(200, {"api_key": s["api_key"], "github_token_set": bool(s["github_token"]),
-                                       "github_repo": s["github_repo"], "github_branch": s["github_branch"]})
+                                       "github_repo": s["github_repo"], "github_branch": s["github_branch"],
+                                       "backup_feeds": s["backup_feeds"], "feed_events": jload("feed_events.json", [])[-8:]})
             if method == "PUT":
                 b = self.body()
                 if "github_token" in b:
@@ -853,6 +926,11 @@ class H(BaseHTTPRequestHandler):
                 if "github_branch" in b:
                     if not re.match(r"^[\w./-]+$", str(b["github_branch"])): raise ValueError("branch galat")
                     s["github_branch"] = b["github_branch"]
+                if "backup_feeds" in b:
+                    bf = [str(u).strip() for u in (b["backup_feeds"] or []) if str(u).strip()]
+                    if len(bf) > 3 or any(not re.match(r"^https://[^\s]+$", u) for u in bf):
+                        raise ValueError("max 3 backup link, sab https:// se shuru")
+                    s["backup_feeds"] = bf
                 if b.get("regen_api_key"):
                     s["api_key"] = secrets.token_hex(8)
                 save_settings(s)
@@ -878,6 +956,7 @@ class H(BaseHTTPRequestHandler):
         return self.err(404, "not found")
 
 def main():
+    load_lastgood()
     threading.Thread(target=feed_loop, daemon=True).start()
     threading.Thread(target=record_loop, daemon=True).start()
     threading.Thread(target=daily_loop, daemon=True).start()
