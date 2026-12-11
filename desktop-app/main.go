@@ -31,8 +31,8 @@ var logoPNG []byte
 var faviconPNG []byte
 
 // har naye exe par badhao (desktop-version.json me bhi yahi code jata hai)
-const exeVersionCode = 4
-const exeVersionName = "1.4"
+const exeVersionCode = 5
+const exeVersionName = "1.5"
 
 const defaultUpstream = "https://bcast.ratnamgold.in:7768/VOTSBroadcastStreaming/Services/xml/GetLiveRateByTemplateID/ratnam"
 const runKey = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
@@ -44,6 +44,7 @@ type feedState struct {
 	OK         bool    `json:"ok"`
 	Error      string  `json:"error"`
 	ServerTime float64 `json:"server_time"`
+	Ver        int     `json:"ver"`
 }
 
 var (
@@ -150,6 +151,7 @@ func newMux() *http.ServeMux {
 		s := state
 		mu.Unlock()
 		s.ServerTime = nowSec()
+		s.Ver = exeVersionCode
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		json.NewEncoder(w).Encode(s)
@@ -175,7 +177,7 @@ func newMux() *http.ServeMux {
 }
 
 // pehle se chal raha apna server mile to wahi use karo (do baar double-click par dusra server nahi banta)
-func existingPort() int {
+func existingPort() (int, int) {
 	c := &http.Client{Timeout: 700 * time.Millisecond}
 	for p := 8000; p <= 8010; p++ {
 		resp, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/feed", p))
@@ -186,10 +188,22 @@ func existingPort() int {
 		ok := json.NewDecoder(resp.Body).Decode(&s) == nil && s.ServerTime > 0
 		resp.Body.Close()
 		if ok {
-			return p
+			return p, s.Ver
 		}
 	}
-	return 0
+	return 0, 0
+}
+
+// purana version (ya dusre naam ki exe) chal rahi ho to use band karo, taaki naya version hi khule
+func killOldInstances() {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	cmd := exec.Command("taskkill", "/F", "/IM", "SSRateBoard*", "/FI", fmt.Sprintf("PID ne %d", os.Getpid()))
+	hideWindow(cmd)
+	out, _ := cmd.CombinedOutput()
+	logf("purane instance band kiye: %s", strings.TrimSpace(string(out)))
+	time.Sleep(1500 * time.Millisecond)
 }
 
 func existsFile(p string) bool { st, err := os.Stat(p); return err == nil && !st.IsDir() }
@@ -322,12 +336,16 @@ func main() {
 		setStartup(true)
 	}
 
-	if p := existingPort(); p != 0 {
-		logf("pehle se chal raha server mila: port %d", p)
-		if !*noBrowser {
-			openBrowser(fmt.Sprintf("http://localhost:%d", p))
+	if p, v := existingPort(); p != 0 {
+		if v == exeVersionCode {
+			logf("pehle se chal raha server mila: port %d", p)
+			if !*noBrowser {
+				openBrowser(fmt.Sprintf("http://localhost:%d", p))
+			}
+			return
 		}
-		return
+		logf("purana version (%d) chal raha hai, band kar raha hu", v)
+		killOldInstances()
 	}
 
 	upstream := os.Getenv("RATE_UPSTREAM")

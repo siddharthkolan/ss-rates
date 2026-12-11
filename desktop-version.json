@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "1.4",
+  "versionCode": 5,
+  "versionName": "1.5",
   "exe": "https://raw.githubusercontent.com/siddharthkolan/ss-rates/main/desktop-app/SSRateBoard.exe",
-  "notes": "Feed ab Ratnam Gold se (Bhavyalaxmi hata diya)"
+  "notes": "Naya exe purane chalte board ko apne aap band karke khulta hai; Ratnam feed"
 }
