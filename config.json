@@ -1,5 +1,5 @@
 {
-  "feedUrl": "https://bcast.ratnamgold.in:7768/VOTSBroadcastStreaming/Services/xml/GetLiveRateByTemplateID/ratnam",
+  "feedUrl": "https://201-18-204-13.sslip.io/admin/feed.txt",
   "shopName": "SHREE SS JEWELLERS",
   "subtitle": "JAORA (M.P.) · LIVE GOLD & SILVER RATES",
   "banner": {
@@ -35,13 +35,17 @@
     }
   },
   "leftIds": [
-    "5874",
-    "6234",
-    "5873",
-    "5872"
+    "9101",
+    "9102",
+    "9103",
+    "9104"
   ],
   "hideIds": [
-    "0"
+    "0",
+    "5872",
+    "5873",
+    "5874",
+    "6234"
   ],
   "adjust": {},
   "jewellery": [
@@ -126,11 +130,15 @@
       "0"
     ],
     "hideIds": [
+      "0",
+      "5872",
+      "5873",
       "5874",
       "6234",
-      "5873",
-      "5872",
-      "0"
+      "9101",
+      "9102",
+      "9103",
+      "9104"
     ],
     "jwRows": true,
     "jewellery": [
