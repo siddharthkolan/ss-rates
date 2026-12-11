@@ -891,6 +891,16 @@ class H(BaseHTTPRequestHandler):
                     return self.err(404, "reel abhi bani nahi")
                 with open(os.path.join(DAILY_DIR, fs[0]), "rb") as f:
                     return self.send(200, f.read(), "video/mp4", [("Content-Disposition", "inline; filename=" + fs[0])])
+            if path == "/rate-image-card" and method in ("GET", "POST"):
+                g = lambda k, d="": (q.get(k) or [d])[0]
+                key = get_settings()["api_key"]
+                if not hmac.compare_digest(g("key"), key):
+                    return self.err(403, "key galat")
+                if not feed_fresh():
+                    return self.send(200, manychat("Namaste! Abhi bhav update ho raha hai, thodi der baad 'bhav' likhein.", "instagram"))
+                host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "201-18-204-13.sslip.io"
+                url = "https://%s/rate-image.png?key=%s&fmt=%s&t=%d" % (host, key, g("fmt", "post") if g("fmt", "post") in ("post", "story", "square") else "post", int(time.time()))
+                return self.send(200, {"version": "v2", "content": {"type": "instagram", "messages": [{"type": "image", "url": url}], "actions": [], "quick_replies": []}})
             if path == "/rate-image.png" and method == "GET":
                 g = lambda k, d="": (q.get(k) or [d])[0]
                 if not hmac.compare_digest(g("key"), get_settings()["api_key"]):
