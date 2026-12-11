@@ -321,11 +321,19 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
  $("#irun").onclick=async()=>{try{await api("/daily/run",{method:"POST"});toast("Aaj ki 3 images ban gayi");vImg()}catch(e){toast(e.message,1)}}}
 
 /* ---------- Account ---------- */
-async function vAcct(){const s=await api("/settings"),st=await api("/status");
+async function vAcct(){const s=await api("/settings"),st=await api("/status"),ig=await api("/igpost");
  $("#view").innerHTML=`<div class="card"><h2>GitHub (app par push ke liye)</h2><div class="sm">Token ek baar yahan paste karo (fine-grained token, sirf <b>${esc(s.github_repo)}</b> repo, Contents: Read and write). Wo sirf server par rehta hai.</div>
  <div class="row"><div><label>Token ${s.github_token_set?"(set hai - badalne ke liye naya daalo)":"(abhi set nahi)"}</label><input type="password" id="gt" autocomplete="off"></div>
  <div><label>Repo</label><input id="gr" value="${esc(s.github_repo)}"></div><div><label>Branch</label><input id="gb" value="${esc(s.github_branch)}"></div></div>
  <div style="margin-top:10px"><button class="b" id="gsv">Save</button> <button class="b g" id="gts">Connection test</button></div></div>
+ <div class="card"><h2>Instagram auto post</h2><div class="sm">Roz tay samay par bhav ki image Instagram par apne aap post hogi. Token aur user id sirf server par rehte hain. Token: Meta Graph API ka long-lived token (instagram_content_publish permission). Status: ${ig.token_set&&ig.user_id?"<span class='pill ok'>token + id save hai</span>":"<span class='pill bad'>token ya id baaki</span>"} ${ig.cfg.last_result?"· Aakhri: "+esc(ig.cfg.last_result):""}</div>
+ <div class="row"><div><label>Access token ${ig.token_set?"(set hai - badalne ke liye naya daalo)":""}</label><input type="password" id="igt" autocomplete="off"></div>
+ <div><label>Instagram user id (number)</label><input id="igu" value="${esc(ig.user_id)}"></div></div>
+ <div class="row" style="margin-top:8px"><div><label>Time (IST)</label><input type="time" id="igtm" value="${esc(ig.cfg.time)}"></div>
+ <div><label>Size</label><select id="igf"><option value="post">Post 4:5</option><option value="square">Square</option><option value="story">Story</option></select></div>
+ <div><label><input type="checkbox" id="ige" ${ig.cfg.enabled?"checked":""}> Roz auto post chalu</label></div></div>
+ <label style="margin-top:8px">Caption ({date} {g24} {j22} {j18} {silver} apne aap bharte hain)</label><textarea id="igc" rows="6" style="width:100%">${esc(ig.cfg.caption)}</textarea>
+ <div style="margin-top:10px"><button class="b" id="igs">Save</button> <button class="b g" id="igtest">Abhi ek post karo (test)</button></div></div>
  <div class="card"><h2>Dikhane wala bhav (markup)</h2><div class="sm">Board, TV aur app mein <b>24K sona</b> aur <b>chandi</b> ke dikhne wale bhav mein ye rakam judti hai, phir round figure ho jata hai. Jewellery (22K/18K) par koi asar nahi. Image, reel aur WhatsApp bhav mein bhi yahi dikhta hai.</div>
  <div class="row" style="margin-top:8px"><div><label>Sona 24K +₹</label><input id="mg" type="number" value="${s.markup.g24_add}"></div><div><label>Chandi +₹</label><input id="ms" type="number" value="${s.markup.silver_add}"></div><div><label>Round (50 / 100)</label><input id="mst" type="number" value="${s.markup.mk_step}"></div></div>
  <div style="margin-top:8px"><button class="b" id="msv">Save markup</button></div></div>
@@ -337,6 +345,9 @@ async function vAcct(){const s=await api("/settings"),st=await api("/status");
  <div class="card"><h2>Password badlo</h2><div class="row"><div><label>Purani</label><input type="password" id="op"></div><div><label>Nayi (8+ akshar)</label><input type="password" id="np"></div></div>
  <div style="margin-top:10px"><button class="b" id="pw">Badlo</button></div></div>
  <div class="card"><div class="sm">Panel v${esc(st.version)}</div><div style="margin-top:8px"><button class="b g" id="lo">Logout</button></div></div>`;
+ $("#igf").value=ig.cfg.fmt;
+ $("#igs").onclick=async()=>{try{const b={user_id:$("#igu").value,time:$("#igtm").value,fmt:$("#igf").value,enabled:$("#ige").checked,caption:$("#igc").value};if($("#igt").value)b.token=$("#igt").value;await api("/igpost",{method:"PUT",body:b});$("#igt").value="";toast("Save ho gaya");vAcct()}catch(e){toast(e.message,1)}};
+ $("#igtest").onclick=async()=>{if(!confirm("Ye abhi Instagram par PUBLIC post kar dega. Pakka?"))return;try{await $("#igs").onclick();const j=await api("/igpost/test",{method:"POST"});toast("Post ho gayi, id "+j.id);vAcct()}catch(e){toast(e.message,1)}};
  $("#gsv").onclick=async()=>{try{const b={github_repo:$("#gr").value,github_branch:$("#gb").value};if($("#gt").value)b.github_token=$("#gt").value;await api("/settings",{method:"PUT",body:b});$("#gt").value="";toast("Save ho gaya")}catch(e){toast(e.message,1)}};
  $("#gts").onclick=async()=>{try{const j=await api("/github/test",{method:"POST"});toast(j.push?"OK: "+j.repo+" par push access hai":"Repo mila par push access nahi",!j.push)}catch(e){toast(e.message,1)}};
  $("#msv").onclick=async()=>{try{await api("/settings",{method:"PUT",body:{markup:{g24_add:$("#mg").value,silver_add:$("#ms").value,mk_step:$("#mst").value}}});toast("Markup save ho gaya")}catch(e){toast(e.message,1)}};

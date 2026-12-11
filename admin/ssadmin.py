@@ -793,6 +793,92 @@ def run_reel(day=None):
     threading.Thread(target=job, daemon=True).start()
     return True
 
+# ---------------------------------------------------------------- instagram auto post
+IG_API = "https://graph.facebook.com/v21.0"
+DEFAULT_IGPOST = {"enabled": False, "time": "09:30", "fmt": "post",
+    "caption": "\U0001F64F Shree S S Jewellers, Jaora\nAaj ka live bhav ({date})\n\n24K sona: {g24}\n22K jewellery: {j22}\n18K jewellery: {j18}\nChandi: {silver}/kg\n\nBhav GST aur making ke bina. Live bhav ke liye 'bhav' comment ya DM karein.\n\U0001F4CD Jineshwar Market, Azad Chowk, Jaora\n#goldrate #silverrate #jaora #shreesjewellers #todaygoldrate"}
+
+def get_igpost():
+    c = dict(DEFAULT_IGPOST)
+    c.update({k: v for k, v in jload("igpost.json", {}).items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries")})
+    return c
+
+def ig_caption(tpl):
+    d = derived()
+    vals = {"date": datetime.now(IST).strftime("%d %b %Y, %I:%M %p"), "g24": inr(d.get("g24", 0)), "j22": inr(d.get("j22", 0)),
+            "j18": inr(d.get("j18", 0)), "silver": inr(d.get("silver", 0))}
+    for k, v in vals.items():
+        tpl = tpl.replace("{" + k + "}", v)
+    return tpl[:2000]
+
+def ig_call(path, data=None, token=""):
+    url = IG_API + path
+    body = urllib.parse.urlencode(dict(data or {}, access_token=token)).encode() if data is not None else None
+    if data is None:
+        url += ("&" if "?" in url else "?") + urllib.parse.urlencode({"access_token": token})
+    req = urllib.request.Request(url, data=body, method="POST" if data is not None else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        try:
+            m = json.loads(e.read().decode()).get("error", {}).get("message", "")
+        except Exception:
+            m = ""
+        raise RuntimeError("Instagram: " + (m or "HTTP %d" % e.code))
+
+def ig_publish_now(host=None):
+    s = get_settings()
+    tok, uid = s.get("ig_token", ""), s.get("ig_user_id", "")
+    if not tok or not uid:
+        raise ValueError("Instagram token aur user id pehle save karo")
+    if not feed_fresh():
+        raise ValueError("rates abhi available nahi")
+    c = get_igpost()
+    fmt = c["fmt"] if c["fmt"] in ("post", "story", "square") else "post"
+    host = host or s.get("public_host") or "201-18-204-13.sslip.io"
+    img = "https://%s/rate-image.jpg?key=%s&fmt=%s&t=%d" % (host, s["api_key"], fmt, int(time.time()))
+    data = {"image_url": img}
+    if fmt == "story":
+        data["media_type"] = "STORIES"
+    else:
+        data["caption"] = ig_caption(c["caption"])
+    cid = ig_call("/%s/media" % uid, data, tok)["id"]
+    for _ in range(20):
+        st = ig_call("/%s?fields=status_code" % cid, None, tok).get("status_code")
+        if st == "FINISHED":
+            break
+        if st in ("ERROR", "EXPIRED"):
+            raise RuntimeError("Instagram image process nahi kar paya (%s)" % st)
+        time.sleep(3)
+    return ig_call("/%s/media_publish" % uid, {"creation_id": cid}, tok).get("id")
+
+def ig_loop():
+    while True:
+        time.sleep(30)
+        try:
+            c = get_igpost()
+            if not (c["enabled"] and IMG_OK and feed_fresh()):
+                continue
+            now = datetime.now(IST)
+            today = now.strftime("%Y-%m-%d")
+            if c.get("last_date") == today or now.strftime("%H:%M") < c["time"] or int(c.get("tries", 0)) >= 3 and c.get("last_try") == today:
+                continue
+            try:
+                pid = ig_publish_now()
+                c.update({"last_date": today, "last_result": "ok " + now.strftime("%H:%M") + " id " + str(pid), "tries": 0})
+                print("[ssadmin] instagram post ho gayi:", pid, flush=True)
+            except Exception as e:
+                c["tries"] = (int(c.get("tries", 0)) + 1) if c.get("last_try") == today else 1
+                c["last_try"] = today
+                c["last_result"] = "error " + now.strftime("%H:%M") + ": " + str(e)[:200]
+                print("[ssadmin] instagram post error:", e, flush=True)
+                time.sleep(120)
+            keep = {k: v for k, v in c.items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries", "last_try")}
+            jsave("igpost.json", keep)
+        except Exception as e:
+            print("[ssadmin] ig_loop error:", e, flush=True)
+
 def daily_loop():
     while True:
         time.sleep(30)
@@ -901,6 +987,16 @@ class H(BaseHTTPRequestHandler):
                 host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "201-18-204-13.sslip.io"
                 url = "https://%s/rate-image.png?key=%s&fmt=%s&t=%d" % (host, key, g("fmt", "post") if g("fmt", "post") in ("post", "story", "square") else "post", int(time.time()))
                 return self.send(200, {"version": "v2", "content": {"type": "instagram", "messages": [{"type": "image", "url": url}], "actions": [], "quick_replies": []}})
+            if path == "/rate-image.jpg" and method == "GET":
+                g = lambda k, d="": (q.get(k) or [d])[0]
+                if not hmac.compare_digest(g("key"), get_settings()["api_key"]):
+                    return self.err(403, "key galat")
+                if not feed_fresh():
+                    return self.err(503, "rates abhi available nahi")
+                from PIL import Image
+                im = Image.open(io.BytesIO(make_image(g("fmt", "post")))).convert("RGB")
+                buf = io.BytesIO(); im.save(buf, "JPEG", quality=92)
+                return self.send(200, buf.getvalue(), "image/jpeg")
             if path == "/rate-image.png" and method == "GET":
                 g = lambda k, d="": (q.get(k) or [d])[0]
                 if not hmac.compare_digest(g("key"), get_settings()["api_key"]):
@@ -1198,6 +1294,40 @@ class H(BaseHTTPRequestHandler):
                 c.execute("UPDATE leads SET note=? WHERE id=?", (str(b["note"])[:300], int(m.group(1))))
             c.commit(); c.close()
             return self.send(200, {"ok": True})
+        if ep == "/igpost":
+            s0 = get_settings()
+            if method == "GET":
+                c = get_igpost()
+                return self.send(200, {"cfg": c, "token_set": bool(s0.get("ig_token")), "user_id": s0.get("ig_user_id", "")})
+            if method == "PUT":
+                b = self.body()
+                s0 = get_settings()
+                if "token" in b and str(b["token"]).strip():
+                    t = str(b["token"]).strip()
+                    if not re.match(r"^[A-Za-z0-9_\-]{20,600}$", t): raise ValueError("token ka format galat")
+                    s0["ig_token"] = t
+                if "user_id" in b:
+                    u = str(b["user_id"]).strip()
+                    if u and not re.match(r"^\d{5,25}$", u): raise ValueError("Instagram user id sirf number hoti hai")
+                    s0["ig_user_id"] = u
+                save_settings(s0)
+                c = get_igpost()
+                if "enabled" in b: c["enabled"] = bool(b["enabled"])
+                if "time" in b:
+                    if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(b["time"])): raise ValueError("time HH:MM ho")
+                    c["time"] = b["time"]
+                if "fmt" in b:
+                    if b["fmt"] not in ("post", "story", "square"): raise ValueError("fmt post/story/square")
+                    c["fmt"] = b["fmt"]
+                if "caption" in b:
+                    c["caption"] = str(b["caption"])[:2000]
+                jsave("igpost.json", {k: v for k, v in c.items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries", "last_try")})
+                return self.send(200, {"ok": True})
+        if ep == "/igpost/test" and method == "POST":
+            pid = ig_publish_now(self.headers.get("X-Forwarded-Host") or self.headers.get("Host"))
+            c = get_igpost(); c["last_result"] = "test ok " + datetime.now(IST).strftime("%H:%M") + " id " + str(pid)
+            jsave("igpost.json", {k: v for k, v in c.items() if k in DEFAULT_IGPOST or k in ("last_date", "last_result", "tries", "last_try")})
+            return self.send(200, {"ok": True, "id": pid})
         if ep == "/settings":
             s = get_settings()
             if method == "GET":
@@ -1259,6 +1389,7 @@ def main():
     threading.Thread(target=feed_loop, daemon=True).start()
     threading.Thread(target=record_loop, daemon=True).start()
     threading.Thread(target=daily_loop, daemon=True).start()
+    threading.Thread(target=ig_loop, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), H)
     srv.daemon_threads = True
     print("[ssadmin] v%s chalu: %s:%d data=%s" % (VERSION, HOST, PORT, DATA), flush=True)
