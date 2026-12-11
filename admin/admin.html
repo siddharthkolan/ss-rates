@@ -258,7 +258,7 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
   <div class="sm" style="margin-top:6px">Free plan mein sirf ElevenLabs ki apni (premade) voices API se chalti hain; library ki voices ke liye paid plan chahiye. Ek reel mein lagbhag <b id="ech">0</b> akshar lagte hain (free plan: 10,000 akshar/mahina).</div></div>
  <h3 style="margin-top:14px">Reel mein kya bola jaye (Hindi, apne hisaab se badlo)</h3>
  <div class="sm">Jahan <code>{date}</code> ya <code>{rate}</code> likha hai wahan tareekh aur bhav apne aap Hindi shabdon mein aa jata hai.</div>
- ${[["intro","Shuruaat"],["live","Shuruaat ke baad (live bhav wali line, khali = nahi bolega)"],["g24","Sona 24K"],["j22","Jewellery 22K"],["j18","Jewellery 18K"],["silver","Chandi"],["outro","Aakhir mein"]].map(([k,t])=>`<label>${t}</label><input data-sc="${k}" value="${esc((rc.cfg.script||{})[k]||rc.default_script[k]||"")}" maxlength="220">`).join("")}
+ ${[["intro","Shuruaat"],["g24","Sona 24K"],["j22","Jewellery 22K"],["live","22K ke baad: live bhav (comment) wali line - khali = nahi bolega"],["j18","Jewellery 18K"],["silver","Chandi"],["outro","Aakhir mein"]].map(([k,t])=>`<label>${t}</label><input data-sc="${k}" value="${esc((rc.cfg.script||{})[k]||rc.default_script[k]||"")}" maxlength="220">`).join("")}
  <label>Screen par neeche ki line (khali = image wala note)</label><input id="rnote" value="${esc(rc.cfg.note||"")}" maxlength="80" placeholder="Live bhav ke liye comment karein: BHAV">
  <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="b g" id="rcta">Comment wali line jodo</button><button class="b g" id="rdef">Default script</button><button class="b" id="rvs">Awaaz + script save</button></div></div>
  <div class="card"><h2>Preview</h2><div style="text-align:center"><img id="ipv" style="max-width:100%;max-height:78vh;border-radius:12px;border:1px solid var(--line)"></div>
@@ -287,7 +287,7 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
    if(!rc.cfg.eleven_voice_female&&fi)$("#evf").value=fi.id;if(!rc.cfg.eleven_voice_male&&mi)$("#evm").value=mi.id;toast(j.voices.length+" voices mili")}catch(e){toast(e.message,1)}};
  const play=id=>async()=>{const v=$(id).value;if(!v)return toast("Pehle voice chuno",1);const a=$("#eau");a.style.display="block";a.src="/admin/api/eleven/sample?voice="+encodeURIComponent(v)+"&t="+Date.now();a.play().catch(()=>{})};
  $("#evfp").onclick=play("#evf");$("#evmp").onclick=play("#evm");
- $("#rcta").onclick=()=>{document.querySelector('[data-sc="live"]').value="लाइव भाव जानने के लिए, आप हमें भाव कमेंट कर सकते हैं।";$("#rnote").value="Live bhav ke liye comment karein: BHAV";cnt()};
+ $("#rcta").onclick=()=>{document.querySelector('[data-sc="live"]').value="आप भी जानना चाहते हैं लाइव भाव? तो बस इस रील पर भाव कमेंट करें, और भाव सीधे आपके इनबॉक्स में पाएँ।";$("#rnote").value="Live bhav ke liye comment karein: BHAV";cnt()};
  $("#rdef").onclick=()=>{document.querySelectorAll("[data-sc]").forEach(e=>e.value=rc.default_script[e.dataset.sc]||"");$("#rnote").value="";cnt()};
  $("#rvs").onclick=async()=>{try{const sc={};document.querySelectorAll("[data-sc]").forEach(e=>{if(e.value!==(rc.default_script[e.dataset.sc]||""))sc[e.dataset.sc]=e.value});
    const sel=id=>{const o=$(id).selectedOptions[0];return [$(id).value,o?(o.dataset.n||o.textContent):""]};const f=sel("#evf"),m=sel("#evm");

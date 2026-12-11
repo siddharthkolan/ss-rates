@@ -31,7 +31,7 @@ def hindi_num(n):
 
 DEFAULT_SCRIPT = {
     "intro": "नमस्कार! श्री एस एस ज्वेलर्स, जावरा। आज {date} का भाव।",
-    "live": "",
+    "live": "आप भी जानना चाहते हैं लाइव भाव? तो बस इस रील पर भाव कमेंट करें, और भाव सीधे आपके इनबॉक्स में पाएँ।",
     "g24": "सोना चौबीस कैरेट, {rate} रुपये।",
     "j22": "ज्वेलरी बाईस कैरेट, {rate} रुपये।",
     "j18": "ज्वेलरी अठारह कैरेट, {rate} रुपये।",
@@ -44,8 +44,11 @@ def script(rates, day, cfg, rc=None):
     T = dict(DEFAULT_SCRIPT)
     T.update({k: v for k, v in ((rc or {}).get("script") or {}).items() if k in T and str(v).strip()})
     date = "%s %s" % (hindi_num(day.day), MONTHS[day.month - 1])
-    seg = [("intro", T["intro"].replace("{date}", date)), ("live", T["live"])]
-    for k in ("g24", "j22", "j18", "silver"):
+    seg = [("intro", T["intro"].replace("{date}", date))]
+    for k in ("g24", "j22", "live", "j18", "silver"):
+        if k == "live":
+            seg.append(("live", T["live"]))
+            continue
         if k == "j18" and not cfg.get("show_18k", True):
             continue
         if k == "silver" and not cfg.get("show_silver", True):
