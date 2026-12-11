@@ -598,7 +598,7 @@ def render_reply(template):
 # ---------------------------------------------------------------- daily rate image
 DEFAULT_IMG = {"enabled": True, "time": "10:00", "theme": "dark", "heading": "AAJ KA BHAV",
                "note": "* GST aur making charges alag. Bhav pal-pal badalte hain.", "show_18k": True, "show_silver": True,
-               "festivals": [], "reel": True, "voice": True}
+               "festivals": [], "reel": True, "voice": True, "off_days": []}
 DAILY_DIR = os.path.join(DATA, "daily")
 os.makedirs(DAILY_DIR, exist_ok=True)
 
@@ -606,6 +606,11 @@ def get_imgcfg():
     c = dict(DEFAULT_IMG)
     c.update({k: v for k, v in jload("imgcfg.json", {}).items() if k in DEFAULT_IMG})
     return c
+
+def is_off_day(dt=None):
+    """Panel mein 'band din' (jaise Ravivaar) - us din image/reel na banti hai na post hoti hai."""
+    dt = dt or datetime.now(IST)
+    return dt.weekday() in (get_imgcfg().get("off_days") or [])
 
 def festival_for(day, cfg):
     """day = 'YYYY-MM-DD'. date 'YYYY-MM-DD' (ek baar) ya 'MM-DD' (har saal)."""
@@ -633,6 +638,8 @@ def clean_imgcfg(b, base=None):
     if "show_silver" in b: c["show_silver"] = bool(b["show_silver"])
     if "reel" in b: c["reel"] = bool(b["reel"])
     if "voice" in b: c["voice"] = bool(b["voice"])
+    if "off_days" in b:
+        c["off_days"] = sorted({int(x) for x in (b["off_days"] or []) if str(x) in "0123456"})
     if "time" in b:
         if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(b["time"])): raise ValueError("time HH:MM (24 ghante) mein likho")
         c["time"] = str(b["time"])
@@ -887,7 +894,7 @@ def ig_loop():
         time.sleep(30)
         try:
             c = get_igpost()
-            if c.get("reel"):
+            if c.get("reel") and not is_off_day():
                 n0 = datetime.now(IST); t0 = n0.strftime("%Y-%m-%d")
                 if c.get("reel_last_date") != t0 and n0.strftime("%H:%M") >= c["reel_time"] and os.path.exists(os.path.join(DAILY_DIR, t0 + "-reel.mp4")) \
                         and not (int(c.get("reel_tries", 0)) >= 3 and c.get("reel_last_try") == t0):
@@ -902,7 +909,7 @@ def ig_loop():
                         print("[ssadmin] instagram reel error:", e, flush=True)
                     ig_save(c)
             c = get_igpost()
-            if not (c["enabled"] and IMG_OK and feed_fresh()):
+            if not (c["enabled"] and IMG_OK and feed_fresh()) or is_off_day():
                 continue
             now = datetime.now(IST)
             today = now.strftime("%Y-%m-%d")
@@ -932,6 +939,8 @@ def daily_loop():
                 continue
             now = datetime.now(IST)
             today = now.strftime("%Y-%m-%d")
+            if is_off_day(now):
+                continue
             if jload("daily_state.json", {}).get("date") == today:
                 continue
             if now.strftime("%H:%M") >= cfg["time"]:

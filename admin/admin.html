@@ -242,6 +242,7 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
  <div class="sm" style="margin-top:6px">Dhanteras, Diwali, Akshaya Tritiya jaise din ki tareekh saal-dar-saal badalti hai, unhe YYYY-MM-DD se daalo.</div></div>
  <div class="card"><h2>Animated reel (Hindi awaaz)</h2><div class="sm">Image jaisa hi design, cards ek-ek karke aate hain aur Hindi mein bhav bola jata hai (~25 second, 1080x1920). Roz image ke saath apne aap banti hai. Instagram par aapko khud post karni hogi.</div>
  <div class="row" style="margin-top:8px"><label><input type="checkbox" id="irl" ${c.reel?"checked":""}> Roz reel banao</label><label><input type="checkbox" id="ivo" ${c.voice?"checked":""}> Hindi awaaz</label></div>
+ <div style="margin-top:10px"><label>Band din (us din image/reel na banegi, na post hogi - tokens bachenge)</label><div class="row" id="iod">${["Som","Mangal","Budh","Guru","Shukra","Shani","Ravi"].map((t,i)=>`<label><input type="checkbox" class="iodc" value="${i}" ${(c.off_days||[]).includes(i)?"checked":""}> ${t}</label>`).join("")}</div></div>
  <div id="rst" class="sm" style="margin-top:8px"></div>
  <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="b" id="rsv">Reel settings save</button><button class="b g" id="rrun">Abhi reel banao</button></div>
  <div id="rvid" style="margin-top:10px"></div>
@@ -301,7 +302,7 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
   if($("#rshr"))$("#rshr").onclick=()=>shareFile(`/admin/api/daily/${L}?inline=1`,"rate-reel.mp4","video/mp4","Aaj ka bhav - Shree S S Jewellers, Jaora");
   if(r.running)setTimeout(()=>{if($("#rst"))rdraw()},3000)};
  rdraw();
- $("#rsv").onclick=async()=>{try{await api("/imgcfg",{method:"PUT",body:{reel:$("#irl").checked,voice:$("#ivo").checked}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
+ $("#rsv").onclick=async()=>{try{await api("/imgcfg",{method:"PUT",body:{reel:$("#irl").checked,voice:$("#ivo").checked,off_days:[...document.querySelectorAll(".iodc:checked")].map(e=>+e.value)}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
  $("#rrun").onclick=async()=>{try{await api("/reel/run",{method:"POST"});toast("Reel ban rahi hai, 1-3 minute lagenge");setTimeout(rdraw,1500)}catch(e){toast(e.message,1)}};
  const q=()=>`fmt=${$("#if").value}&theme=${$("#it").value}&heading=${encodeURIComponent($("#ih").value)}&note=${encodeURIComponent($("#in").value)}&show_18k=${$("#i18").checked?1:0}&show_silver=${$("#isv").checked?1:0}`;
  const pv=()=>{$("#iat").textContent="Taaza: "+new Date().toLocaleTimeString("en-IN");$("#ipv").src="/admin/api/image?"+q()+"&t="+Date.now();$("#idl").href="/admin/api/image?"+q()+"&dl=1";$("#ilk").textContent=`${location.origin}/rate-image.png?key=${key}&fmt=${$("#if").value}`};
