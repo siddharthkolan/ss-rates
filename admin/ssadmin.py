@@ -866,7 +866,8 @@ def ig_reel_now(host=None, day=None):
     host = host or s.get("public_host") or "201-18-204-13.sslip.io"
     vid = "https://%s/rate-reel.mp4?key=%s&d=%s" % (host, s["api_key"], day)
     c = get_igpost()
-    cid = ig_call("/%s/media" % uid, {"media_type": "REELS", "video_url": vid, "share_to_feed": "true", "caption": ig_caption(c["caption"])}, tok)["id"]
+    cover = "https://%s/rate-image.jpg?key=%s&fmt=story&t=%d" % (host, s["api_key"], int(time.time()))
+    cid = ig_call("/%s/media" % uid, {"media_type": "REELS", "video_url": vid, "cover_url": cover, "share_to_feed": "true", "caption": ig_caption(c["caption"])}, tok)["id"]
     for _ in range(60):
         st = ig_call("/%s?fields=status_code" % cid, None, tok).get("status_code")
         if st == "FINISHED":

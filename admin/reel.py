@@ -242,7 +242,7 @@ def make_reel(rates, cfg, when, day, out_path, voice=True, progress=None, rc=Non
         try:
             for f in range(n):
                 t = f / FPS
-                fade = ease(t / 0.7)
+                fade = 0.55 + 0.45 * ease(t / 0.5)  # pehla frame kala nahi (profile cover)
                 frame = base.convert("RGBA")
                 for ci, c in enumerate(cards):
                     s0 = card_start.get(ci, 1e9)
