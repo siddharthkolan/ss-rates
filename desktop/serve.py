@@ -28,7 +28,7 @@ SSL_CONTEXT = ssl._create_unverified_context() if os.environ.get("RATE_INSECURE"
 
 UPSTREAM = os.environ.get(
     "RATE_UPSTREAM",
-    "https://bcast.bhavyalaxmibullion.com:7768/VOTSBroadcastStreaming/Services/xml/GetLiveRateByTemplateID/bhavyalaxmi",
+    "https://bcast.ratnamgold.in:7768/VOTSBroadcastStreaming/Services/xml/GetLiveRateByTemplateID/ratnam",
 )
 POLL_SECONDS = 1.0
 PORT = int(os.environ.get("PORT", "8000"))

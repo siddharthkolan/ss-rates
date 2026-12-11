@@ -118,9 +118,9 @@
 
 <script>
 /* ================= SETTINGS (yahin se badlo) ================= */
-const LEFT_IDS   = ["7291", "7386", "7627", "7363", "7634"]; // left side ke 5 rates, isi order me
+const LEFT_IDS   = ["5874", "6234", "5873", "5872", "0"]; // left side ke 5 rates, isi order me
 const HIDE_IDS   = [];            // neeche wali patti se jo rates hatani hon, unke id likho
-const ADJUST     = {};            // dukaan ka markup: {"7627": 200} => us id ke buy/sell me jod/ghata dega
+const ADJUST     = {};            // dukaan ka markup: {"5873": 200} => us id ke buy/sell me jod/ghata dega
 
 /* Jewellery rate (right side): har card ek GST-group hai, uske andar tiles.
    Formula: jewellery rate = (feed ka rate, GST hata ke) x factor
@@ -128,13 +128,13 @@ const ADJUST     = {};            // dukaan ka markup: {"7627": 200} => us id ke
    unit  = "10g" (gold, Rs per 10 g) ya "kg" (silver, Rs per kg)            */
 const JEWELLERY = [
   { title: "GST", gst: 3, items: [        // gst: 3 = rate me se 3% GST pehle hata do
-      { src: "7291", label: "22 KT",      factor: 0.92,         unit: "10g" },
-      { src: "7291", label: "18 KT",      factor: 0.75 / 0.995, unit: "10g" },   // = 0.7538
-      { src: "7386", label: "SILVER 90%", factor: 0.90,         unit: "kg"  } ] },
+      { src: "5874", label: "22 KT",      factor: 0.92,         unit: "10g" },
+      { src: "5874", label: "18 KT",      factor: 0.75 / 0.995, unit: "10g" },   // = 0.7538
+      { src: "6234", label: "SILVER 90%", factor: 0.90,         unit: "kg"  } ] },
   { title: "H+",       gst: 0, items: [        // 0 = GST nahi hatana
-      { src: "7627", label: "22 KT",      factor: 0.92,         unit: "10g" },
-      { src: "7627", label: "18 KT",      factor: 0.75 / 0.995, unit: "10g" },
-      { src: "7363", label: "SILVER 90%", factor: 0.90,         unit: "kg"  } ] }
+      { src: "5873", label: "22 KT",      factor: 0.92,         unit: "10g" },
+      { src: "5873", label: "18 KT",      factor: 0.75 / 0.995, unit: "10g" },
+      { src: "5872", label: "SILVER 90%", factor: 0.90,         unit: "kg"  } ] }
 ];
 const GST_METHOD = "divide";      // "divide": rate / 1.03 (GST sahi tareeke se alag)   "minus": rate x 0.97 (seedha 3% ghatao)
 const CALC_SIDE = "sell";         // "sell" ya "buy": feed ki kaunsi side se calculate karni hai

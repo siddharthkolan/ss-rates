@@ -5,7 +5,7 @@ root = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(root, "..", "rate_board.html"), encoding="utf-8").read()
 DESKTOP = "--desktop" in sys.argv
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
-FEED = args[0] if args else "https://bcast.bhavyalaxmibullion.com:7768/VOTSBroadcastStreaming/Services/xml/GetLiveRateByTemplateID/bhavyalaxmi"
+FEED = args[0] if args else "https://bcast.ratnamgold.in:7768/VOTSBroadcastStreaming/Services/xml/GetLiveRateByTemplateID/ratnam"
 
 def once(s, old, new):
     assert s.count(old) == 1, (old[:40], s.count(old))
@@ -625,9 +625,9 @@ document.addEventListener("visibilitychange", function(){
 });
 """
 src = once(src, "</script>\n</body>", BG_JS + "</script>\n</body>")
-# kacchi silver (7634) panel hide
-src = once(src, 'const LEFT_IDS   = ["7291", "7386", "7627", "7363", "7634"];', 'const LEFT_IDS   = ["7291", "7386", "7627", "7363"];')
-src = once(src, "const HIDE_IDS   = [];", 'const HIDE_IDS   = ["7634"];')
+# kacchi silver (no-op) panel hide
+src = once(src, 'const LEFT_IDS   = ["5874", "6234", "5873", "5872", "0"];', 'const LEFT_IDS   = ["5874", "6234", "5873", "5872"];')
+src = once(src, "const HIDE_IDS   = [];", 'const HIDE_IDS   = ["0"];')
 
 DESK_MENU_HTML = """<div id="mn" hidden>
   <button id="mnb" type="button" aria-label="Menu">\u22EE</button>

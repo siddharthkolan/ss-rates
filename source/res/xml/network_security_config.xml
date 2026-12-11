@@ -3,7 +3,7 @@
      (jinke system store me ye nahi hote) feed le sakein. Baaki sab sites ke liye normal system certificates. -->
 <network-security-config>
     <domain-config>
-        <domain includeSubdomains="false">bcast.bhavyalaxmibullion.com</domain>
+        <domain includeSubdomains="false">bcast.ratnamgold.in</domain>
         <trust-anchors>
             <certificates src="system" />
             <certificates src="@raw/ca_root_ye" />

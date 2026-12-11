@@ -1,4 +1,5 @@
 {
+  "feedUrl": "https://bcast.ratnamgold.in:7768/VOTSBroadcastStreaming/Services/xml/GetLiveRateByTemplateID/ratnam",
   "shopName": "SHREE SS JEWELLERS",
   "subtitle": "JAORA (M.P.) · LIVE GOLD & SILVER RATES",
   "banner": {
@@ -34,13 +35,13 @@
     }
   },
   "leftIds": [
-    "7291",
-    "7386",
-    "7627",
-    "7363"
+    "5874",
+    "6234",
+    "5873",
+    "5872"
   ],
   "hideIds": [
-    "7634"
+    "0"
   ],
   "adjust": {},
   "jewellery": [
@@ -49,21 +50,21 @@
       "gst": 3,
       "items": [
         {
-          "src": "7291",
+          "src": "5874",
           "label": "22 KT",
           "factor": 0.92,
           "unit": "10g",
           "round": 100
         },
         {
-          "src": "7291",
+          "src": "5874",
           "label": "18 KT",
           "factor": 0.7538,
           "unit": "10g",
           "round": 100
         },
         {
-          "src": "7386",
+          "src": "6234",
           "label": "SILVER",
           "factor": 0.9,
           "unit": "kg"
@@ -75,21 +76,21 @@
       "gst": 0,
       "items": [
         {
-          "src": "7627",
+          "src": "5873",
           "label": "22 KT",
           "factor": 0.92,
           "unit": "10g",
           "round": 100
         },
         {
-          "src": "7627",
+          "src": "5873",
           "label": "18 KT",
           "factor": 0.7538,
           "unit": "10g",
           "round": 100
         },
         {
-          "src": "7363",
+          "src": "5872",
           "label": "SILVER",
           "factor": 0.9,
           "unit": "kg"
@@ -125,11 +126,11 @@
       "0"
     ],
     "hideIds": [
-      "7291",
-      "7386",
-      "7627",
-      "7363",
-      "7634"
+      "5874",
+      "6234",
+      "5873",
+      "5872",
+      "0"
     ],
     "jwRows": true,
     "jewellery": [
@@ -138,21 +139,21 @@
         "gst": 3,
         "items": [
           {
-            "src": "7291",
+            "src": "5874",
             "label": "22 KT",
             "factor": 0.92,
             "unit": "10g",
             "round": 100
           },
           {
-            "src": "7291",
+            "src": "5874",
             "label": "18 KT",
             "factor": 0.7538,
             "unit": "10g",
             "round": 100
           },
           {
-            "src": "7386",
+            "src": "6234",
             "label": "SILVER",
             "factor": 0.9,
             "unit": "kg"
