@@ -866,7 +866,7 @@ def ig_reel_now(host=None, day=None):
     host = host or s.get("public_host") or "201-18-204-13.sslip.io"
     vid = "https://%s/rate-reel.mp4?key=%s&d=%s" % (host, s["api_key"], day)
     c = get_igpost()
-    cover = "https://%s/rate-image.jpg?key=%s&fmt=story&t=%d" % (host, s["api_key"], int(time.time()))
+    cover = "https://%s/rate-image.jpg?key=%s&fmt=cover&t=%d" % (host, s["api_key"], int(time.time()))
     cid = ig_call("/%s/media" % uid, {"media_type": "REELS", "video_url": vid, "cover_url": cover, "share_to_feed": "true", "caption": ig_caption(c["caption"])}, tok)["id"]
     for _ in range(60):
         st = ig_call("/%s?fields=status_code" % cid, None, tok).get("status_code")
@@ -1035,6 +1035,13 @@ class H(BaseHTTPRequestHandler):
                 g = lambda k, d="": (q.get(k) or [d])[0]
                 if not hmac.compare_digest(g("key"), get_settings()["api_key"]):
                     return self.err(403, "key galat")
+                if g("fmt") == "cover":
+                    import rateimage as _ri
+                    _day = datetime.now(IST)
+                    _cfg = effective_cfg(get_imgcfg(), _day.strftime("%Y-%m-%d"))
+                    _im = _ri.render_cover(_cfg, "%d %s %d" % (_day.day, _day.strftime("%B").upper(), _day.year))
+                    _buf = io.BytesIO(); _im.save(_buf, "JPEG", quality=92)
+                    return self.send(200, _buf.getvalue(), "image/jpeg")
                 if not feed_fresh():
                     return self.err(503, "rates abhi available nahi")
                 from PIL import Image

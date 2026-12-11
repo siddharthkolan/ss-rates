@@ -215,3 +215,37 @@ def _inr(n):
             g.insert(0, head)
         s = ",".join(g + [tail])
     return s
+
+
+def render_cover(cfg, date_txt, line="COMMENT  “BHAV”"):
+    """Reel cover (1080x1920): bina bhav ke bada banner. Zaroori cheezein beech ke 3:4 hisse mein (profile grid crop)."""
+    W, H = 1080, 1920
+    T = THEMES.get(cfg.get("theme"), THEMES["dark"])
+    dark = cfg.get("theme", "dark") != "ivory"
+    img = vgrad((W, H), T["bg1"], T["bg2"]).convert("RGB")
+    glow = Image.new("RGB", (W // 4, H // 4), (0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([W // 4 * 0.05, H // 4 * 0.22, W // 4 * 0.95, H // 4 * 0.78], fill=T["glow"])
+    glow = glow.filter(ImageFilter.GaussianBlur(40)).resize((W, H), Image.LANCZOS)
+    img = ImageChops.add(img, glow.point(lambda v: int(v * (0.55 if dark else 0.14)))).convert("RGBA")
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([26, 26, W - 26, H - 26], radius=26, outline=T["gold2"] + (255,), width=3)
+    box(img, [44, 44, W - 44, H - 44], 18, outline=T["gold1"] + (110,), width=1)
+    g = (T["gold1"], T["gold2"])
+    y = 270
+    lg = gold_logo(300, T["gold1"], T["gold2"])
+    img.alpha_composite(lg, ((W - lg.width) // 2, y)); y += lg.height + 26
+    _, h = draw_text(img, W // 2, y, "SHREE SS", serif(104), None, sp=8, anchor="m", grad=g); y += h - 6
+    _, h = draw_text(img, W // 2, y, "JEWELLERS", serif(104), None, sp=8, anchor="m", grad=g); y += h + 14
+    diamond_divider(img, y, 560, T["gold2"] + (255,)); y += 54
+    df = serif(88)
+    while text_w(date_txt, df, 6) > W - 150 and df.size > 40:
+        df = serif(df.size - 4)
+    _, h = draw_text(img, W // 2, y, date_txt, df, T["title"], sp=6, anchor="m"); y += h + 6
+    _, h = draw_text(img, W // 2, y, "LIVE BHAV", serif(150), None, sp=6, anchor="m", grad=g); y += h + 44
+    cf = sans(48, "Bold")
+    cw = int(text_w(line, cf, 3)) + 110; chh = 96
+    box(img, [(W - cw) // 2, y, (W + cw) // 2, y + chh], chh // 2, fill=T["gold2"] + (255,))
+    m = cf.getmetrics()
+    draw_text(img, W // 2, y + (chh - m[0] - m[1]) // 2 + 2, line, cf, (20, 14, 6) if dark else (255, 250, 235), sp=3, anchor="m"); y += chh + 40
+    draw_text(img, W // 2, y, "@ss_jewellers_jaora", sans(44, "Medium"), None, anchor="m", grad=g)
+    return img.convert("RGB")
