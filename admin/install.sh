@@ -55,6 +55,9 @@ for R in rate-image rate-reel lead; do
   grep -q "handle /$R" $CF || sed -i "s|handle /price\* {|handle /$R* {\n reverse_proxy 127.0.0.1:8090\n }\n handle /price* {|" $CF
 done
 caddy validate --config $CF >/dev/null 2>&1 && systemctl reload caddy && echo "caddy ok"
+if [ -f /opt/rateserver/rate_server.py ]; then
+  curl -fsSL "$BASE/patch_markup.py?x=$(date +%s)" -o /tmp/patch_markup.py && python3 /tmp/patch_markup.py && systemctl restart rateserver
+fi
 systemctl daemon-reload
 systemctl enable ssadmin >/dev/null 2>&1
 systemctl restart ssadmin

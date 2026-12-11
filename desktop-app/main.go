@@ -31,10 +31,12 @@ var logoPNG []byte
 var faviconPNG []byte
 
 // har naye exe par badhao (desktop-version.json me bhi yahi code jata hai)
-const exeVersionCode = 5
-const exeVersionName = "1.5"
+const exeVersionCode = 6
+const exeVersionName = "1.6"
 
-const defaultUpstream = "https://bcast.ratnamgold.in:7768/VOTSBroadcastStreaming/Services/xml/GetLiveRateByTemplateID/ratnam"
+// dukaan ka server (24K/chandi markup wali rows 9101-9104 ke saath); band ho to seedha Ratnam
+const defaultUpstream = "https://201-18-204-13.sslip.io/admin/feed.txt"
+const fallbackUpstream = "https://bcast.ratnamgold.in:7768/VOTSBroadcastStreaming/Services/xml/GetLiveRateByTemplateID/ratnam"
 const runKey = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 const runName = "SSRateBoard"
 
@@ -67,29 +69,42 @@ func logf(format string, a ...interface{}) {
 	fmt.Fprintf(f, "%s  %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, a...))
 }
 
+func fetchFeed(client *http.Client, upstream string) (string, error) {
+	req, _ := http.NewRequest("GET", upstream, nil)
+	req.Header.Set("User-Agent", "ShopRateBoard/1.0")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	body, rerr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	resp.Body.Close()
+	if rerr != nil {
+		return "", rerr
+	}
+	if resp.StatusCode != 200 || len(body) <= 20 {
+		return "", fmt.Errorf("status %d", resp.StatusCode)
+	}
+	return string(body), nil
+}
+
 func poller(upstream string) {
 	client := &http.Client{Timeout: 5 * time.Second}
 	lastErr := ""
 	for {
-		req, _ := http.NewRequest("GET", upstream, nil)
-		req.Header.Set("User-Agent", "ShopRateBoard/1.0")
-		resp, err := client.Do(req)
+		body, err := fetchFeed(client, upstream)
+		if err != nil && upstream == defaultUpstream {
+			// dukaan ka server na mile to seedha Ratnam (24K/chandi markup ke bina)
+			if b2, e2 := fetchFeed(client, fallbackUpstream); e2 == nil {
+				body, err = b2, nil
+			}
+		}
 		if err == nil {
-			body, rerr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-			resp.Body.Close()
-			if rerr == nil && resp.StatusCode == 200 && len(body) > 20 {
-				mu.Lock()
-				state = feedState{Text: string(body), FetchedAt: nowSec(), OK: true}
-				mu.Unlock()
-				lastErr = ""
-				time.Sleep(time.Second)
-				continue
-			}
-			if rerr != nil {
-				err = rerr
-			} else {
-				err = fmt.Errorf("status %d", resp.StatusCode)
-			}
+			mu.Lock()
+			state = feedState{Text: body, FetchedAt: nowSec(), OK: true}
+			mu.Unlock()
+			lastErr = ""
+			time.Sleep(time.Second)
+			continue
 		}
 		mu.Lock()
 		state.OK = false

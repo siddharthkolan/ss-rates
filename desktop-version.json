@@ -1,6 +1,6 @@
 {
-  "versionCode": 5,
-  "versionName": "1.5",
+  "versionCode": 6,
+  "versionName": "1.6",
   "exe": "https://raw.githubusercontent.com/siddharthkolan/ss-rates/main/desktop-app/SSRateBoard.exe",
-  "notes": "Naya exe purane chalte board ko apne aap band karke khulta hai; Ratnam feed"
+  "notes": "24K sona aur chandi par dukaan ka markup; dukaan ke server se feed"
 }

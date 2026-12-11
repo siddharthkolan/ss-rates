@@ -57,6 +57,7 @@ DEFAULT_SETTINGS = {
         "gold24_id": "5873", "jewel_id": "5874", "silver_id": "5872",
         "gold24_div": 1.0, "jewel_div": 1.03, "silver_div": 1.0,
         "k22": 0.92, "k18": 0.75 / 0.995, "round": 100,
+        "g24_add": 100, "silver_add": 200, "mk_step": 50,
     },
 }
 
@@ -187,14 +188,15 @@ def feed_loop():
         errs, got = [], False
         for name, url in feed_sources():
             try:
-                rows, order = parse_feed(fetch_url(url))
+                raw = fetch_url(url)
+                rows, order = parse_feed(raw)
                 if not rows:
                     raise ValueError("koi row nahi")
                 if not feed_valid(rows):
                     raise ValueError("zaroori rate id nahi mili")
                 with lock:
                     prev = feed.get("src")
-                    feed.update(rows=rows, order=order, ts=time.time(), ok=True, err="; ".join(errs), src=name)
+                    feed.update(rows=rows, order=order, ts=time.time(), ok=True, err="; ".join(errs), src=name, raw=raw)
                 if prev != name:
                     print("[ssadmin] feed source:", name, flush=True)
                     jsave("feed_events.json", (jload("feed_events.json", []) + [{"t": int(time.time()), "src": name, "err": "; ".join(errs)}])[-30:])
@@ -211,6 +213,34 @@ def feed_loop():
                 feed["err"] = "; ".join(errs)[:300]
         time.sleep(3)
 
+CLONES = {"5874": ("9101", "g"), "6234": ("9102", "s"), "5873": ("9103", "g"), "5872": ("9104", "s")}
+
+def shop_feed_text():
+    """Ratnam ki raw feed + 4 naye rows (id 9101-9104): wahi 24K/chandi rows, markup ke saath.
+    Purani rows jaisi hain waisi (jewellery ki ganana unhi se hoti hai)."""
+    with lock:
+        raw = feed.get("raw", "")
+    c = get_settings()["calc"]
+    out = raw.replace("\r", "").rstrip("\n").split("\n")
+    extra = []
+    for line in out:
+        p = line.split("\t")
+        for i, tok in enumerate(p):
+            if tok.strip() in CLONES:
+                nid, kind = CLONES[tok.strip()]
+                add = c["g24_add"] if kind == "g" else c["silver_add"]
+                q = list(p)
+                q[i] = nid
+                for j in range(i + 2, min(i + 6, len(q))):
+                    t = q[j].strip().replace(",", "")
+                    try:
+                        q[j] = str(int(markup(float(t), add, c["mk_step"])))
+                    except ValueError:
+                        pass
+                extra.append("\t".join(q))
+                break
+    return "\n".join(out + extra) + "\n"
+
 def load_lastgood():
     d = jload("lastgood.json", None)
     if d and d.get("rows"):
@@ -225,6 +255,11 @@ def sell_of(rows, rid):
     r = rows.get(str(rid))
     return r["sell"] if r and r["sell"] else None
 
+def markup(v, add, step):
+    """Dikhane wala bhav: v + add, phir step (jaise 50) ke nazdeeki round figure par."""
+    step = float(step) or 1
+    return round((float(v) + float(add)) / step) * step
+
 def derived(rows=None):
     """24K / 22K / 18K (10 gram) aur chandi (kg) - rate_server jaise hi formula."""
     with lock:
@@ -236,13 +271,13 @@ def derived(rows=None):
     sv = sell_of(rows, c["silver_id"])
     rnd = float(c.get("round", 100)) or 1
     if g:
-        out["g24"] = g / float(c["gold24_div"])
+        out["g24"] = markup(g / float(c["gold24_div"]), c["g24_add"], c["mk_step"])
     if gj:
         base = gj / float(c["jewel_div"])
         out["j22"] = round(base * float(c["k22"]) / rnd) * rnd
         out["j18"] = round(base * float(c["k18"]) / rnd) * rnd
     if sv:
-        out["silver"] = sv / float(c["silver_div"])
+        out["silver"] = markup(sv / float(c["silver_div"]), c["silver_add"], c["mk_step"])
     for key, rid in (("gold_usd", "5866"), ("silver_usd", "5867"), ("inr", "5868")):
         v = sell_of(rows, rid)
         if v:
@@ -809,6 +844,10 @@ class H(BaseHTTPRequestHandler):
                 if not feed_fresh():
                     return self.err(503, "rates abhi available nahi")
                 return self.send(200, make_image(g("fmt", "post")), "image/png")
+            if path == "/admin/feed.txt" and method == "GET":
+                if not feed_fresh():
+                    return self.err(503, "feed abhi available nahi")
+                return self.send(200, shop_feed_text().encode("utf-8"), "text/plain; charset=utf-8", [("Access-Control-Allow-Origin", "*")])
             if path == "/admin/manifest.webmanifest":
                 m = {"name": "SS Jewellers Admin", "short_name": "SS Admin", "start_url": "/admin/", "scope": "/admin/", "display": "standalone",
                      "background_color": "#14110a", "theme_color": "#14110a",
@@ -1074,7 +1113,7 @@ class H(BaseHTTPRequestHandler):
             if method == "GET":
                 return self.send(200, {"api_key": s["api_key"], "github_token_set": bool(s["github_token"]),
                                        "github_repo": s["github_repo"], "github_branch": s["github_branch"],
-                                       "backup_feeds": s["backup_feeds"], "feed_events": jload("feed_events.json", [])[-8:]})
+                                       "markup": {k: s["calc"][k] for k in ("g24_add", "silver_add", "mk_step")}, "backup_feeds": s["backup_feeds"], "feed_events": jload("feed_events.json", [])[-8:]})
             if method == "PUT":
                 b = self.body()
                 if "github_token" in b:
@@ -1085,6 +1124,13 @@ class H(BaseHTTPRequestHandler):
                 if "github_branch" in b:
                     if not re.match(r"^[\w./-]+$", str(b["github_branch"])): raise ValueError("branch galat")
                     s["github_branch"] = b["github_branch"]
+                if "markup" in b:
+                    mk = b["markup"]
+                    for k, lo, hi in (("g24_add", -5000, 5000), ("silver_add", -20000, 20000), ("mk_step", 1, 1000)):
+                        if k in mk:
+                            v = float(mk[k])
+                            if not (lo <= v <= hi): raise ValueError("%s %d se %d ke beech ho" % (k, lo, hi))
+                            s["calc"][k] = v
                 if "backup_feeds" in b:
                     bf = [str(u).strip() for u in (b["backup_feeds"] or []) if str(u).strip()]
                     if len(bf) > 3 or any(not re.match(r"^https://[^\s]+$", u) for u in bf):
