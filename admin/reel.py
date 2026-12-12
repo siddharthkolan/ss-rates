@@ -114,7 +114,7 @@ def tts_eleven(text, path, key, voice_id, model="eleven_multilingual_v2"):
 def tts_smallest(text, path, key, voice_id):
     import json
     try:
-        body = json.dumps({"text": text, "voice_id": voice_id, "model": "lightning_v3.1", "language": "hi",
+        body = json.dumps({"text": text, "voice_id": voice_id, "model": "lightning_v3.1_pro", "language": "hi",
                            "sample_rate": 24000, "output_format": "wav"}).encode()
         req = urllib.request.Request("https://api.smallest.ai/waves/v1/tts", data=body, method="POST",
                                      headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "Accept": "audio/wav"})

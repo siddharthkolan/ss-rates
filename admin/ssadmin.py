@@ -1321,7 +1321,7 @@ class H(BaseHTTPRequestHandler):
             k = get_settings().get("smallest_key", "")
             if not k:
                 raise RuntimeError("pehle Smallest key save karo")
-            rq = urllib.request.Request("https://api.smallest.ai/waves/v1/lightning-v3.1/get_voices", headers={"Authorization": "Bearer " + k})
+            rq = urllib.request.Request("https://api.smallest.ai/waves/v1/lightning-v3.1-pro/get_voices", headers={"Authorization": "Bearer " + k})
             try:
                 with urllib.request.urlopen(rq, timeout=30) as r:
                     j = json.loads(r.read().decode())
@@ -1344,7 +1344,7 @@ class H(BaseHTTPRequestHandler):
             vid = (q.get("voice") or [""])[0]
             if not k or not re.match(r"^[A-Za-z0-9_\-]{2,80}$", vid):
                 raise ValueError("key ya voice galat")
-            body = json.dumps({"text": "\u0928\u092e\u0938\u094d\u0915\u093e\u0930! \u0936\u094d\u0930\u0940 \u090f\u0938 \u090f\u0938 \u091c\u094d\u0935\u0947\u0932\u0930\u094d\u0938, \u091c\u093e\u0935\u0930\u093e \u092e\u0947\u0902 \u0906\u092a\u0915\u093e \u0938\u094d\u0935\u093e\u0917\u0924 \u0939\u0948\u0964 \u0906\u091c \u0915\u093e \u0932\u093e\u0907\u0935 \u092d\u093e\u0935\u0964", "voice_id": vid, "model": "lightning_v3.1", "language": "hi", "sample_rate": 24000, "output_format": "wav"}).encode()
+            body = json.dumps({"text": "\u0928\u092e\u0938\u094d\u0915\u093e\u0930! \u0936\u094d\u0930\u0940 \u090f\u0938 \u090f\u0938 \u091c\u094d\u0935\u0947\u0932\u0930\u094d\u0938, \u091c\u093e\u0935\u0930\u093e \u092e\u0947\u0902 \u0906\u092a\u0915\u093e \u0938\u094d\u0935\u093e\u0917\u0924 \u0939\u0948\u0964 \u0906\u091c \u0915\u093e \u0932\u093e\u0907\u0935 \u092d\u093e\u0935\u0964", "voice_id": vid, "model": "lightning_v3.1_pro", "language": "hi", "sample_rate": 24000, "output_format": "wav"}).encode()
             rq = urllib.request.Request("https://api.smallest.ai/waves/v1/tts", data=body, method="POST", headers={"Authorization": "Bearer " + k, "Content-Type": "application/json", "Accept": "audio/wav"})
             try:
                 with urllib.request.urlopen(rq, timeout=40) as r:
