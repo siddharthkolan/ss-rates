@@ -255,10 +255,15 @@ def sell_of(rows, rid):
     r = rows.get(str(rid))
     return r["sell"] if r and r["sell"] else None
 
-def markup(v, add, step):
-    """Dikhane wala bhav: v + add, phir step (jaise 50) ke nazdeeki round figure par."""
+def rhu(x, step):
+    """Nazdeeki step par round, aadha ho to UPAR (155625 -> 155650, 155624 -> 155600)."""
+    import math
     step = float(step) or 1
-    return round((float(v) + float(add)) / step) * step
+    return math.floor(float(x) / step + 0.5) * step
+
+def markup(v, add, step):
+    """Dikhane wala bhav: v + add, phir step (jaise 50) ke nazdeeki round figure par (aadha upar)."""
+    return rhu(float(v) + float(add), step)
 
 def derived(rows=None):
     """24K / 22K / 18K (10 gram) aur chandi (kg) - rate_server jaise hi formula."""
@@ -269,13 +274,13 @@ def derived(rows=None):
     g = sell_of(rows, c["gold24_id"])
     gj = sell_of(rows, c["jewel_id"])
     sv = sell_of(rows, c["silver_id"])
-    rnd = float(c.get("round", 100)) or 1
+    rnd = float(c.get("mk_step", 50)) or 50   # sab bhav 50 ke nazdeeki figure par
     if g:
         out["g24"] = markup(g / float(c["gold24_div"]), c["g24_add"], c["mk_step"])
     if gj:
         base = gj / float(c["jewel_div"])
-        out["j22"] = round(base * float(c["k22"]) / rnd) * rnd
-        out["j18"] = round(base * float(c["k18"]) / rnd) * rnd
+        out["j22"] = rhu(base * float(c["k22"]), rnd)
+        out["j18"] = rhu(base * float(c["k18"]), rnd)
     if sv:
         out["silver"] = markup(sv / float(c["silver_div"]), c["silver_add"], c["mk_step"])
     for key, rid in (("gold_usd", "5866"), ("silver_usd", "5867"), ("inr", "5868")):

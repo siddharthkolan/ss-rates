@@ -58,20 +58,21 @@
           "label": "22 KT",
           "factor": 0.92,
           "unit": "10g",
-          "round": 100
+          "round": 50
         },
         {
           "src": "5874",
           "label": "18 KT",
           "factor": 0.7538,
           "unit": "10g",
-          "round": 100
+          "round": 50
         },
         {
           "src": "6234",
           "label": "SILVER",
           "factor": 0.9,
-          "unit": "kg"
+          "unit": "kg",
+          "round": 50
         }
       ]
     },
@@ -84,20 +85,21 @@
           "label": "22 KT",
           "factor": 0.92,
           "unit": "10g",
-          "round": 100
+          "round": 50
         },
         {
           "src": "5873",
           "label": "18 KT",
           "factor": 0.7538,
           "unit": "10g",
-          "round": 100
+          "round": 50
         },
         {
           "src": "5872",
           "label": "SILVER",
           "factor": 0.9,
-          "unit": "kg"
+          "unit": "kg",
+          "round": 50
         }
       ]
     }
@@ -151,20 +153,21 @@
             "label": "22 KT",
             "factor": 0.92,
             "unit": "10g",
-            "round": 100
+            "round": 50
           },
           {
             "src": "5874",
             "label": "18 KT",
             "factor": 0.7538,
             "unit": "10g",
-            "round": 100
+            "round": 50
           },
           {
             "src": "6234",
             "label": "SILVER",
             "factor": 0.9,
-            "unit": "kg"
+            "unit": "kg",
+            "round": 50
           }
         ]
       }
