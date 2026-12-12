@@ -111,6 +111,31 @@ def tts_eleven(text, path, key, voice_id, model="eleven_multilingual_v2"):
         LAST_ERR["msg"] = "elevenlabs: " + str(e)[:100]
         return False
 
+def tts_smallest(text, path, key, voice_id):
+    import json
+    try:
+        body = json.dumps({"text": text, "voice_id": voice_id, "model": "lightning_v3.1", "language": "hi",
+                           "sample_rate": 24000, "output_format": "wav"}).encode()
+        req = urllib.request.Request("https://api.smallest.ai/waves/v1/tts", data=body, method="POST",
+                                     headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "Accept": "audio/wav"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read()
+        if len(data) < 1500:
+            LAST_ERR["msg"] = "smallest: bahut chhoti audio mili"
+            return False
+        open(path, "wb").write(data)
+        return True
+    except urllib.error.HTTPError as e:
+        try:
+            det = e.read().decode("utf-8", "replace")[:140]
+        except Exception:
+            det = ""
+        LAST_ERR["msg"] = "smallest %s: %s" % (e.code, det)
+        return False
+    except Exception as e:
+        LAST_ERR["msg"] = "smallest: " + str(e)[:100]
+        return False
+
 def deepen(src, dst):
     """Google ki awaaz ko bhari (male jaisi) banata hai: pitch neeche, raftaar wahi."""
     subprocess.run([ffbin("ffmpeg"), "-y", "-v", "error", "-i", src, "-filter:a", "asetrate=44100*0.80,aresample=44100,atempo=1.25", dst], check=True, timeout=60)
@@ -127,6 +152,14 @@ def synth(text, path, rc):
         if not vid:
             LAST_ERR["msg"] = "elevenlabs voice chuni nahi gayi"
         rc["_fallback"] = True   # Google par girna
+    if rc.get("engine") == "smallest" and rc.get("smallest_key"):
+        vid = rc.get("smallest_voice_male" if gender == "male" else "smallest_voice_female")
+        if vid and tts_smallest(text, path, rc["smallest_key"], vid):
+            rc["_used"] = "smallest"
+            return True
+        if not vid:
+            LAST_ERR["msg"] = "smallest voice chuni nahi gayi"
+        rc["_fallback"] = True
     mp3 = path + ".g.mp3"
     if not tts_google(text, mp3):
         return False

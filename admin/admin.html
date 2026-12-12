@@ -248,7 +248,7 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
  <div id="rvid" style="margin-top:10px"></div>
  <div class="sm" style="word-break:break-all;margin-top:8px">Public link: <code id="rlk"></code></div></div>
  <div class="card"><h2>Reel: awaaz aur script</h2>
- <div class="row"><div><label>Awaaz ka engine</label><select id="reng"><option value="google">Google (free)</option><option value="eleven">ElevenLabs</option></select></div>
+ <div class="row"><div><label>Awaaz ka engine</label><select id="reng"><option value="google">Google (free)</option><option value="eleven">ElevenLabs</option><option value="smallest">Smallest.ai</option></select></div>
  <div><label>Awaaz</label><select id="rgen"><option value="female">Female</option><option value="male">Male</option></select></div></div>
  <div class="sm" style="margin-top:6px">Google mein sirf ek awaaz hai; "Male" uski pitch neeche karke banti hai (asli male nahi). Asli male/female ke liye ElevenLabs chuno.</div>
  <div id="elbox" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">
@@ -259,6 +259,13 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
   <div class="row" style="margin-top:6px"><div><label>Male voice</label><select id="evm"></select></div><div style="align-self:flex-end"><button class="b g" id="evmp" type="button">Sun ke dekho</button></div></div>
   <audio id="eau" controls style="width:100%;margin-top:8px;display:none"></audio>
   <div class="sm" style="margin-top:6px">Free plan mein sirf ElevenLabs ki apni (premade) voices API se chalti hain; library ki voices ke liye paid plan chahiye. Ek reel mein lagbhag <b id="ech">0</b> akshar lagte hain (free plan: 10,000 akshar/mahina).</div></div>
+ <div id="smbox" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:none">
+  <div class="sm">Smallest.ai API key ${rc.smallest_key_set?"<span class='pill ok'>save hai</span>":"<span class='pill bad'>abhi nahi</span>"} (sirf server par rehti hai)</div>
+  <div class="row"><div><label>Key paste karo</label><input type="password" id="smkey" autocomplete="off"></div><div style="align-self:flex-end"><button class="b" id="smksv">Key save</button></div></div>
+  <div style="margin-top:8px"><button class="b g" id="smvl">Hindi voices laao</button></div>
+  <div class="row" style="margin-top:8px"><div><label>Female voice</label><select id="smf"></select></div><div style="align-self:flex-end"><button class="b g" id="smfp" type="button">Sun ke dekho</button></div></div>
+  <div class="row" style="margin-top:6px"><div><label>Male voice</label><select id="smm"></select></div><div style="align-self:flex-end"><button class="b g" id="smmp" type="button">Sun ke dekho</button></div></div>
+  <audio id="smau" controls style="width:100%;margin-top:8px;display:none"></audio></div>
  <h3 style="margin-top:14px">Reel mein kya bola jaye (Hindi, apne hisaab se badlo)</h3>
  <div class="sm">Jahan <code>{date}</code> ya <code>{rate}</code> likha hai wahan tareekh aur bhav apne aap Hindi shabdon mein aa jata hai.</div>
  ${[["intro","Shuruaat"],["g24","Sona 24K"],["j22","Jewellery 22K"],["live","22K ke baad: live bhav (comment) wali line - khali = nahi bolega"],["j18","Jewellery 18K"],["silver","Chandi"],["outro","Aakhir mein"]].map(([k,t])=>`<label>${t}</label><input data-sc="${k}" value="${esc((rc.cfg.script||{})[k]||rc.default_script[k]||"")}" maxlength="220">`).join("")}
@@ -280,7 +287,7 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
  $("#reng").value=rc.cfg.engine;$("#rgen").value=rc.cfg.gender;
  const vsel=(id,cur,name)=>{$(id).innerHTML=`<option value="${esc(cur||"")}">${esc(cur?(name||cur):"-- pehle voices laao --")}</option>`};
  vsel("#evf",rc.cfg.eleven_voice_female,rc.cfg.eleven_voice_female_name);vsel("#evm",rc.cfg.eleven_voice_male,rc.cfg.eleven_voice_male_name);
- const tog=()=>{$("#elbox").style.display=$("#reng").value==="eleven"?"block":"none"};$("#reng").onchange=tog;tog();
+ const tog=()=>{$("#elbox").style.display=$("#reng").value==="eleven"?"block":"none";$("#smbox").style.display=$("#reng").value==="smallest"?"block":"none"};$("#reng").onchange=tog;tog();
  const cnt=()=>{let n=0;document.querySelectorAll("[data-sc]").forEach(e=>n+=e.value.length+(e.value.includes("{rate}")?30:0)+(e.value.includes("{date}")?14:0));$("#ech").textContent=n};
  document.querySelectorAll("[data-sc]").forEach(e=>e.oninput=cnt);cnt();
  $("#eksv").onclick=async()=>{try{if(!$("#ekey").value)throw new Error("key paste karo");await api("/settings",{method:"PUT",body:{eleven_key:$("#ekey").value}});$("#ekey").value="";toast("Key save ho gayi");vImg()}catch(e){toast(e.message,1)}};
@@ -290,13 +297,19 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
    if(!rc.cfg.eleven_voice_female&&fi)$("#evf").value=fi.id;if(!rc.cfg.eleven_voice_male&&mi)$("#evm").value=mi.id;toast(j.voices.length+" voices mili")}catch(e){toast(e.message,1)}};
  const play=id=>async()=>{const v=$(id).value;if(!v)return toast("Pehle voice chuno",1);const a=$("#eau");a.style.display="block";a.src="/admin/api/eleven/sample?voice="+encodeURIComponent(v)+"&t="+Date.now();a.play().catch(()=>{})};
  $("#evfp").onclick=play("#evf");$("#evmp").onclick=play("#evm");
+ vsel("#smf",rc.cfg.smallest_voice_female,rc.cfg.smallest_voice_female_name);vsel("#smm",rc.cfg.smallest_voice_male,rc.cfg.smallest_voice_male_name);
+ $("#smksv").onclick=async()=>{try{if(!$("#smkey").value)throw new Error("key paste karo");await api("/settings",{method:"PUT",body:{smallest_key:$("#smkey").value}});$("#smkey").value="";toast("Key save ho gayi");vImg()}catch(e){toast(e.message,1)}};
+ $("#smvl").onclick=async()=>{try{const j=await api("/smallest/voices",{method:"POST"});const opt=j.voices.map(v=>`<option value="${esc(v.id)}" data-n="${esc(v.name)}">${esc(v.name||v.id)}${v.gender?" · "+esc(v.gender):""}${v.accent?" · "+esc(v.accent):""}</option>`).join("");
+   $("#smf").innerHTML=opt;$("#smm").innerHTML=opt;if(rc.cfg.smallest_voice_female)$("#smf").value=rc.cfg.smallest_voice_female;if(rc.cfg.smallest_voice_male)$("#smm").value=rc.cfg.smallest_voice_male;toast(j.voices.length+" voices mili"+(j.hindi_only?" (Hindi)":""))}catch(e){toast(e.message,1)}};
+ const smplay=id=>async()=>{const v=$(id).value;if(!v)return toast("Pehle voice chuno",1);const a=$("#smau");a.style.display="block";a.src="/admin/api/smallest/sample?voice="+encodeURIComponent(v)+"&t="+Date.now();a.play().catch(()=>{})};
+ $("#smfp").onclick=smplay("#smf");$("#smmp").onclick=smplay("#smm");
  $("#rcta").onclick=()=>{document.querySelector('[data-sc="live"]').value="आप भी जानना चाहते हैं लाइव भाव? तो बस इस रील पर भाव कमेंट करें, और भाव सीधे आपके इनबॉक्स में पाएँ।";$("#rnote").value="Live bhav ke liye comment karein: BHAV";cnt()};
  $("#rdef").onclick=()=>{document.querySelectorAll("[data-sc]").forEach(e=>e.value=rc.default_script[e.dataset.sc]||"");$("#rnote").value="";cnt()};
  $("#rvs").onclick=async()=>{try{const sc={};document.querySelectorAll("[data-sc]").forEach(e=>{if(e.value!==(rc.default_script[e.dataset.sc]||""))sc[e.dataset.sc]=e.value});
    const sel=id=>{const o=$(id).selectedOptions[0];return [$(id).value,o?(o.dataset.n||o.textContent):""]};const f=sel("#evf"),m=sel("#evm");
-   await api("/reelcfg",{method:"PUT",body:{engine:$("#reng").value,gender:$("#rgen").value,eleven_voice_female:f[0],eleven_voice_female_name:f[1],eleven_voice_male:m[0],eleven_voice_male_name:m[1],note:$("#rnote").value,script:sc}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
+   await api("/reelcfg",{method:"PUT",body:{engine:$("#reng").value,gender:$("#rgen").value,eleven_voice_female:f[0],eleven_voice_female_name:f[1],eleven_voice_male:m[0],eleven_voice_male_name:m[1],smallest_voice_female:$("#smf").value,smallest_voice_female_name:($("#smf").selectedOptions[0]||{}).dataset?.n||"",smallest_voice_male:$("#smm").value,smallest_voice_male_name:($("#smm").selectedOptions[0]||{}).dataset?.n||"",note:$("#rnote").value,script:sc}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
  const rdraw=async()=>{const r=await api("/reel/status");const L=(await api("/daily")).files.find(n=>n.endsWith("-reel.mp4"));
-  $("#rst").innerHTML=!r.ready?`<span class="pill bad">ffmpeg nahi hai</span> VPS par installer dobara chalao.`:r.running?`Ban rahi hai... ${Math.round(r.progress*100)}%`:r.err?`<span class="pill bad">Error</span> ${esc(r.err)}`:r.last?`Aakhri reel: ${esc(r.last.date)} (${r.last.seconds}s, ${r.last.voice?"awaaz: "+(r.last.engine==="eleven"?"ElevenLabs":"Google")+(r.last.fallback?" (ElevenLabs nahi chali, Google use hua)":""):"bina awaaz"})${r.last.err?" · "+esc(r.last.err):""}`:"Abhi koi reel nahi bani.";
+  $("#rst").innerHTML=!r.ready?`<span class="pill bad">ffmpeg nahi hai</span> VPS par installer dobara chalao.`:r.running?`Ban rahi hai... ${Math.round(r.progress*100)}%`:r.err?`<span class="pill bad">Error</span> ${esc(r.err)}`:r.last?`Aakhri reel: ${esc(r.last.date)} (${r.last.seconds}s, ${r.last.voice?"awaaz: "+(r.last.engine==="eleven"?"ElevenLabs":r.last.engine==="smallest"?"Smallest.ai":"Google")+(r.last.fallback?" (ElevenLabs nahi chali, Google use hua)":""):"bina awaaz"})${r.last.err?" · "+esc(r.last.err):""}`:"Abhi koi reel nahi bani.";
   $("#rvid").innerHTML=L&&!r.running?`<video src="/admin/api/daily/${L}?inline=1" controls playsinline style="max-height:70vh;max-width:100%;border-radius:12px"></video><div style="margin-top:6px"><a href="/admin/api/daily/${L}"><button class="b" type="button">Download MP4</button></a> <button class="b" id="rshr" type="button">Share reel (Instagram / WhatsApp)</button></div>`:"";
   $("#rlk").textContent=`${location.origin}/rate-reel.mp4?key=${key}`;
   if($("#rshr"))$("#rshr").onclick=()=>shareFile(`/admin/api/daily/${L}?inline=1`,"rate-reel.mp4","video/mp4","Aaj ka bhav - Shree S S Jewellers, Jaora");
@@ -317,7 +330,7 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
  $("#isv2").onclick=async()=>{try{await api("/imgcfg",{method:"PUT",body:{theme:$("#it").value,heading:$("#ih").value,note:$("#in").value,show_18k:$("#i18").checked,show_silver:$("#isv").checked,enabled:$("#ien").checked,time:$("#itm").value}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
  {let T1,T2;const as1=()=>{clearTimeout(T1);T1=setTimeout(()=>$("#isv2").onclick(),600)},as2=()=>{clearTimeout(T2);T2=setTimeout(async()=>{await $("#rvs").onclick();await $("#rsv").onclick()},600)};
  ["it","ih","in","i18","isv","ien","itm"].forEach(i=>$("#"+i).addEventListener("change",as1));
- ["irl","ivo","reng","rgen","evf","evm","rnote"].forEach(i=>$("#"+i).addEventListener("change",as2));
+ ["irl","ivo","reng","rgen","evf","evm","smf","smm","rnote"].forEach(i=>$("#"+i).addEventListener("change",as2));
  document.querySelectorAll("[data-sc]").forEach(e=>e.addEventListener("change",as2))}
  $("#irun").onclick=async()=>{try{await api("/daily/run",{method:"POST"});toast("Aaj ki 3 images ban gayi");vImg()}catch(e){toast(e.message,1)}}}
 

@@ -712,7 +712,8 @@ def run_daily(day=None):
     return day
 
 DEFAULT_REELCFG = {"engine": "google", "gender": "female", "eleven_voice_female": "", "eleven_voice_male": "",
-                   "eleven_voice_female_name": "", "eleven_voice_male_name": "", "note": "", "script": {}}
+                   "eleven_voice_female_name": "", "eleven_voice_male_name": "", "note": "", "script": {},
+                   "smallest_voice_female": "", "smallest_voice_male": "", "smallest_voice_female_name": "", "smallest_voice_male_name": ""}
 
 def get_reelcfg():
     c = json.loads(json.dumps(DEFAULT_REELCFG))
@@ -724,7 +725,7 @@ def get_reelcfg():
 def clean_reelcfg(b, base=None):
     c = base or get_reelcfg()
     if "engine" in b:
-        if b["engine"] not in ("google", "eleven"): raise ValueError("engine google ya eleven")
+        if b["engine"] not in ("google", "eleven", "smallest"): raise ValueError("engine google, eleven ya smallest")
         c["engine"] = b["engine"]
     if "gender" in b:
         if b["gender"] not in ("female", "male"): raise ValueError("gender female ya male")
@@ -734,7 +735,12 @@ def clean_reelcfg(b, base=None):
             v = str(b[k]).strip()
             if v and not re.match(r"^[A-Za-z0-9]{10,40}$", v): raise ValueError("voice id galat")
             c[k] = v
-    for k in ("eleven_voice_female_name", "eleven_voice_male_name"):
+    for k in ("smallest_voice_female", "smallest_voice_male"):
+        if k in b:
+            v = str(b[k]).strip()
+            if v and not re.match(r"^[A-Za-z0-9_\-]{2,80}$", v): raise ValueError("smallest voice id galat")
+            c[k] = v
+    for k in ("eleven_voice_female_name", "eleven_voice_male_name", "smallest_voice_female_name", "smallest_voice_male_name"):
         if k in b: c[k] = str(b[k])[:60]
     if "note" in b:
         if len(str(b["note"])) > 80: raise ValueError("on-screen line max 80 akshar")
@@ -788,6 +794,7 @@ def run_reel(day=None):
             tmpo = out + ".part.mp4"
             rc = get_reelcfg()
             rc["eleven_key"] = get_settings().get("eleven_key", "")
+            rc["smallest_key"] = get_settings().get("smallest_key", "")
             if rc.get("note"):
                 cfg = dict(cfg); cfg["note"] = rc["note"]
             info = reel.make_reel(d, cfg, when, datetime.strptime(day, "%Y-%m-%d").date(), tmpo, voice=cfg.get("voice", True),
@@ -1287,7 +1294,7 @@ class H(BaseHTTPRequestHandler):
         if ep == "/reelcfg":
             if method == "GET":
                 c = get_reelcfg()
-                return self.send(200, {"cfg": c, "default_script": reel.DEFAULT_SCRIPT if reel else {}, "eleven_key_set": bool(get_settings().get("eleven_key"))})
+                return self.send(200, {"cfg": c, "default_script": reel.DEFAULT_SCRIPT if reel else {}, "eleven_key_set": bool(get_settings().get("eleven_key")), "smallest_key_set": bool(get_settings().get("smallest_key"))})
             if method == "PUT":
                 jsave("reelcfg.json", clean_reelcfg(self.body()))
                 return self.send(200, {"ok": True})
@@ -1310,6 +1317,41 @@ class H(BaseHTTPRequestHandler):
             body = json.dumps({"text": "नमस्कार! श्री एस एस ज्वेलर्स, जावरा में आपका स्वागत है।", "model_id": "eleven_multilingual_v2"}).encode()
             audio = eleven_req("/v1/text-to-speech/%s?output_format=mp3_44100_128" % vid, k, body, "audio/mpeg")
             return self.send(200, audio, "audio/mpeg")
+        if ep == "/smallest/voices" and method == "POST":
+            k = get_settings().get("smallest_key", "")
+            if not k:
+                raise RuntimeError("pehle Smallest key save karo")
+            rq = urllib.request.Request("https://api.smallest.ai/waves/v1/lightning-v3.1/get_voices", headers={"Authorization": "Bearer " + k})
+            try:
+                with urllib.request.urlopen(rq, timeout=30) as r:
+                    j = json.loads(r.read().decode())
+            except urllib.error.HTTPError as e:
+                raise RuntimeError("Smallest %s: %s" % (e.code, e.read().decode("utf-8", "replace")[:120]))
+            arr = j.get("voices") if isinstance(j, dict) else j
+            out, allv = [], []
+            for v in arr or []:
+                tg = v.get("tags") or {}
+                langs = tg.get("language") or tg.get("languages") or []
+                if isinstance(langs, str): langs = [langs]
+                row = {"id": v.get("voiceId") or v.get("voice_id") or v.get("id"), "name": v.get("displayName") or v.get("name") or "",
+                       "gender": tg.get("gender", ""), "accent": tg.get("accent", "")}
+                if not row["id"]: continue
+                allv.append(row)
+                if any(str(x).lower().startswith("hi") for x in langs): out.append(row)
+            return self.send(200, {"voices": out or allv, "hindi_only": bool(out)})
+        if ep == "/smallest/sample" and method == "GET":
+            k = get_settings().get("smallest_key", "")
+            vid = (q.get("voice") or [""])[0]
+            if not k or not re.match(r"^[A-Za-z0-9_\-]{2,80}$", vid):
+                raise ValueError("key ya voice galat")
+            body = json.dumps({"text": "\u0928\u092e\u0938\u094d\u0915\u093e\u0930! \u0936\u094d\u0930\u0940 \u090f\u0938 \u090f\u0938 \u091c\u094d\u0935\u0947\u0932\u0930\u094d\u0938, \u091c\u093e\u0935\u0930\u093e \u092e\u0947\u0902 \u0906\u092a\u0915\u093e \u0938\u094d\u0935\u093e\u0917\u0924 \u0939\u0948\u0964 \u0906\u091c \u0915\u093e \u0932\u093e\u0907\u0935 \u092d\u093e\u0935\u0964", "voice_id": vid, "model": "lightning_v3.1", "language": "hi", "sample_rate": 24000, "output_format": "wav"}).encode()
+            rq = urllib.request.Request("https://api.smallest.ai/waves/v1/tts", data=body, method="POST", headers={"Authorization": "Bearer " + k, "Content-Type": "application/json", "Accept": "audio/wav"})
+            try:
+                with urllib.request.urlopen(rq, timeout=40) as r:
+                    audio = r.read()
+            except urllib.error.HTTPError as e:
+                raise RuntimeError("Smallest %s: %s" % (e.code, e.read().decode("utf-8", "replace")[:120]))
+            return self.send(200, audio, "audio/wav")
         if ep == "/reel/run" and method == "POST":
             if not reel_ready():
                 raise RuntimeError("Reel ke liye ffmpeg chahiye (installer chalao)")
@@ -1413,6 +1455,10 @@ class H(BaseHTTPRequestHandler):
                 if "github_branch" in b:
                     if not re.match(r"^[\w./-]+$", str(b["github_branch"])): raise ValueError("branch galat")
                     s["github_branch"] = b["github_branch"]
+                if "smallest_key" in b:
+                    sk = str(b["smallest_key"]).strip()
+                    if sk and not re.match(r"^[A-Za-z0-9_\-\.]{16,200}$", sk): raise ValueError("Smallest key ka format galat")
+                    s["smallest_key"] = sk
                 if "eleven_key" in b:
                     ek = str(b["eleven_key"]).strip()
                     if ek and not re.match(r"^[A-Za-z0-9_\-]{20,120}$", ek): raise ValueError("ElevenLabs key ka format galat")
