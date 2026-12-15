@@ -718,7 +718,8 @@ def run_daily(day=None):
 
 DEFAULT_REELCFG = {"engine": "google", "gender": "female", "eleven_voice_female": "", "eleven_voice_male": "",
                    "eleven_voice_female_name": "", "eleven_voice_male_name": "", "note": "", "script": {},
-                   "smallest_voice_female": "", "smallest_voice_male": "", "smallest_voice_female_name": "", "smallest_voice_male_name": ""}
+                   "smallest_voice_female": "", "smallest_voice_male": "", "smallest_voice_female_name": "", "smallest_voice_male_name": "",
+                   "bg_on": True, "bg_own": True, "bg_stock": True}
 
 def get_reelcfg():
     c = json.loads(json.dumps(DEFAULT_REELCFG))
@@ -747,6 +748,8 @@ def clean_reelcfg(b, base=None):
             c[k] = v
     for k in ("eleven_voice_female_name", "eleven_voice_male_name", "smallest_voice_female_name", "smallest_voice_male_name"):
         if k in b: c[k] = str(b[k])[:60]
+    for k in ("bg_on", "bg_own", "bg_stock"):
+        if k in b: c[k] = bool(b[k])
     if "note" in b:
         if len(str(b["note"])) > 80: raise ValueError("on-screen line max 80 akshar")
         c["note"] = str(b["note"])
@@ -774,6 +777,92 @@ def eleven_req(path, key, data=None, accept="application/json"):
             det = ""
         raise RuntimeError("ElevenLabs %s: %s" % (e.code, str(det)[:160]))
 
+
+# ---------------------------------------------------------------- reel background video
+BG_OWN = os.path.join(DATA, "bg", "own")
+BG_STOCK = os.path.join(DATA, "bg", "stock")
+BG_MAX_BYTES = 250 * 1024 * 1024
+PEXELS_QUERIES = ["gold jewellery model", "woman wearing gold necklace", "bridal jewellery", "gold jewelry close up", "jewelry shop showcase", "gold bangles", "diamond ring close up", "indian bride jewellery"]
+
+def _bgdirs():
+    for d in (BG_OWN, BG_STOCK):
+        os.makedirs(d, exist_ok=True)
+
+def bg_norm(src, dst):
+    import subprocess
+    """Koi bhi video -> 720x1280, 24fps, bina awaaz, max 20 sec (chhota file, reel mein tez)."""
+    ff = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin", "ffmpeg")
+    if not os.path.exists(ff):
+        ff = "/opt/ssadmin/bin/ffmpeg" if os.path.exists("/opt/ssadmin/bin/ffmpeg") else "ffmpeg"
+    tmp = dst + ".part.mp4"
+    subprocess.run([ff, "-y", "-v", "error", "-i", src, "-t", "20", "-an", "-vf", "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=24,setsar=1",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp], check=True, timeout=240)
+    os.replace(tmp, dst)
+
+def bg_files(d):
+    _bgdirs()
+    return sorted(n for n in os.listdir(d) if n.endswith(".mp4") and not n.endswith(".part.mp4"))
+
+def pexels_fetch(key, n=3):
+    """Free stock clips (Pexels licence: free, attribution zaruri nahi) - portrait, jewellery/insaan. Cache max 30."""
+    import random
+    _bgdirs()
+    got = 0
+    q = random.sample(PEXELS_QUERIES, 2)
+    for term in q:
+        url = "https://api.pexels.com/videos/search?" + urllib.parse.urlencode({"query": term, "orientation": "portrait", "size": "medium", "per_page": 15, "page": random.randint(1, 2)})
+        rq = urllib.request.Request(url, headers={"Authorization": key, "User-Agent": "SSAdmin/1.0"})
+        with urllib.request.urlopen(rq, timeout=30) as r:
+            vids = json.loads(r.read().decode("utf-8")).get("videos", [])
+        random.shuffle(vids)
+        for v in vids:
+            if got >= n: break
+            name = "pexels_%s.mp4" % v.get("id")
+            if not re.match(r"^pexels_\d+\.mp4$", name) or os.path.exists(os.path.join(BG_STOCK, name)): continue
+            if (v.get("duration") or 0) < 5: continue
+            fl = [f for f in v.get("video_files", []) if f.get("link", "").startswith("https://") and (f.get("height") or 0) >= (f.get("width") or 0) and 540 <= (f.get("width") or 0) <= 1100]
+            if not fl: continue
+            fl.sort(key=lambda f: abs((f.get("width") or 0) - 720))
+            raw = os.path.join(BG_STOCK, name + ".dl")
+            try:
+                rq2 = urllib.request.Request(fl[0]["link"], headers={"User-Agent": "SSAdmin/1.0"})
+                with urllib.request.urlopen(rq2, timeout=90) as r, open(raw, "wb") as f:
+                    tot = 0
+                    while True:
+                        b = r.read(1 << 20)
+                        if not b: break
+                        tot += len(b)
+                        if tot > 60 * 1024 * 1024: raise RuntimeError("clip bahut badi")
+                        f.write(b)
+                bg_norm(raw, os.path.join(BG_STOCK, name)); got += 1
+            except Exception:
+                pass
+            finally:
+                try: os.remove(raw)
+                except OSError: pass
+    fs = bg_files(BG_STOCK)
+    for n_ in fs[:-30]:
+        try: os.remove(os.path.join(BG_STOCK, n_))
+        except OSError: pass
+    return got
+
+def bg_pick(rc, day):
+    """Aaj ke liye background clip: apni + stock mein se, kal wali dobara nahi."""
+    import random
+    _bgdirs()
+    if rc.get("bg_stock", True) and get_settings().get("pexels_key") and len(bg_files(BG_STOCK)) < 6:
+        try: pexels_fetch(get_settings()["pexels_key"], 3)
+        except Exception as e: reel_state["bgerr"] = str(e)[:120]
+    pool = []
+    if rc.get("bg_own", True): pool += [os.path.join(BG_OWN, n) for n in bg_files(BG_OWN)]
+    if rc.get("bg_stock", True): pool += [os.path.join(BG_STOCK, n) for n in bg_files(BG_STOCK)]
+    if not pool: return None
+    last = jload("bg_state.json", {}).get("last", "")
+    cand = [p for p in pool if os.path.basename(p) != last] or pool
+    pick = random.choice(cand)
+    jsave("bg_state.json", {"last": os.path.basename(pick), "day": day})
+    return pick
+
 reel_state = {"running": False, "progress": 0.0, "err": "", "info": None, "day": ""}
 
 def reel_ready():
@@ -800,6 +889,9 @@ def run_reel(day=None):
             rc = get_reelcfg()
             rc["eleven_key"] = get_settings().get("eleven_key", "")
             rc["smallest_key"] = get_settings().get("smallest_key", "")
+            if rc.get("bg_on", True):
+                try: rc["_bg_clip"] = bg_pick(rc, day)
+                except Exception as e: reel_state["bgerr"] = str(e)[:120]
             if rc.get("note"):
                 cfg = dict(cfg); cfg["note"] = rc["note"]
             info = reel.make_reel(d, cfg, when, datetime.strptime(day, "%Y-%m-%d").date(), tmpo, voice=cfg.get("voice", True),
@@ -1299,7 +1391,8 @@ class H(BaseHTTPRequestHandler):
         if ep == "/reelcfg":
             if method == "GET":
                 c = get_reelcfg()
-                return self.send(200, {"cfg": c, "default_script": reel.DEFAULT_SCRIPT if reel else {}, "eleven_key_set": bool(get_settings().get("eleven_key")), "smallest_key_set": bool(get_settings().get("smallest_key"))})
+                return self.send(200, {"cfg": c, "default_script": reel.DEFAULT_SCRIPT if reel else {}, "eleven_key_set": bool(get_settings().get("eleven_key")), "smallest_key_set": bool(get_settings().get("smallest_key")), "pexels_key_set": bool(get_settings().get("pexels_key")),
+                                      "bg": {"own": bg_files(BG_OWN), "stock": len(bg_files(BG_STOCK))}})
             if method == "PUT":
                 jsave("reelcfg.json", clean_reelcfg(self.body()))
                 return self.send(200, {"ok": True})
@@ -1357,6 +1450,40 @@ class H(BaseHTTPRequestHandler):
             except urllib.error.HTTPError as e:
                 raise RuntimeError("Smallest %s: %s" % (e.code, e.read().decode("utf-8", "replace")[:120]))
             return self.send(200, audio, "audio/wav")
+        if ep == "/bgclip/upload" and method == "POST":
+            _bgdirs()
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0 or n > BG_MAX_BYTES:
+                raise ValueError("file 250 MB se chhoti ho")
+            raw = os.path.join(BG_OWN, "upload_%d.tmp" % int(time.time() * 1000))
+            left = n
+            try:
+                with open(raw, "wb") as f:
+                    while left > 0:
+                        b = self.rfile.read(min(1 << 20, left))
+                        if not b: raise ValueError("upload adhura raha")
+                        f.write(b); left -= len(b)
+                name = "clip_%s.mp4" % datetime.now(IST).strftime("%Y%m%d_%H%M%S")
+                bg_norm(raw, os.path.join(BG_OWN, name))
+            finally:
+                try: os.remove(raw)
+                except OSError: pass
+            return self.send(200, {"ok": True, "name": name, "own": bg_files(BG_OWN)})
+        if ep == "/bgclip/delete" and method == "POST":
+            nm = str(self.body().get("name", ""))
+            if not re.match(r"^clip_\d{8}_\d{6}\.mp4$", nm): raise ValueError("naam galat")
+            try: os.remove(os.path.join(BG_OWN, nm))
+            except OSError: pass
+            return self.send(200, {"ok": True, "own": bg_files(BG_OWN)})
+        if ep == "/bgclip/file" and method == "GET":
+            nm = (q.get("name") or [""])[0]
+            if not re.match(r"^clip_\d{8}_\d{6}\.mp4$", nm) or not os.path.exists(os.path.join(BG_OWN, nm)): raise ValueError("clip nahi mili")
+            with open(os.path.join(BG_OWN, nm), "rb") as f:
+                return self.send(200, f.read(), "video/mp4")
+        if ep == "/bgclip/stock" and method == "POST":
+            k = get_settings().get("pexels_key", "")
+            if not k: raise RuntimeError("pehle Pexels key save karo")
+            return self.send(200, {"ok": True, "added": pexels_fetch(k, 3), "stock": len(bg_files(BG_STOCK))})
         if ep == "/reel/run" and method == "POST":
             if not reel_ready():
                 raise RuntimeError("Reel ke liye ffmpeg chahiye (installer chalao)")
@@ -1464,6 +1591,10 @@ class H(BaseHTTPRequestHandler):
                     sk = str(b["smallest_key"]).strip()
                     if sk and not re.match(r"^[A-Za-z0-9_\-\.]{16,200}$", sk): raise ValueError("Smallest key ka format galat")
                     s["smallest_key"] = sk
+                if "pexels_key" in b:
+                    pk = str(b["pexels_key"]).strip()
+                    if pk and not re.match(r"^[A-Za-z0-9_\-]{20,120}$", pk): raise ValueError("Pexels key ka format galat")
+                    s["pexels_key"] = pk
                 if "eleven_key" in b:
                     ek = str(b["eleven_key"]).strip()
                     if ek and not re.match(r"^[A-Za-z0-9_\-]{20,120}$", ek): raise ValueError("ElevenLabs key ka format galat")

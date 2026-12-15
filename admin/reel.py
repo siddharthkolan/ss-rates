@@ -201,21 +201,53 @@ def ease(x):
     x = max(0.0, min(1.0, x))
     return 1 - (1 - x) ** 3
 
-def build_layers(rates, cfg, when):
+def build_layers(rates, cfg, when, bg=False):
+    """bg=True: background video ke upar lagne wali layers (base transparent, card gol kone wale)."""
     cfg = dict(cfg)
     rows = []
-    base = ri.render("story", rates, cfg, when, skip_rows=True, rows_out=rows)
+    base = ri.render("story", rates, cfg, when, skip_rows=True, rows_out=rows, transparent=bg)
     full = ri.render("story", rates, cfg, when)
     cards = []
     for (y, ch, label) in rows:
         crop = full.crop((0, y - 4, W, y + ch + 4))
         mask = Image.new("L", crop.size, 0)
         ImageDraw.Draw(mask).rounded_rectangle([78, 4, W - 78, ch + 4], radius=22, fill=255)
+        if bg:
+            crop = crop.convert("RGBA"); crop.putalpha(mask.point(lambda v: int(v * 0.93)))
         cards.append({"y": y - 4, "img": crop, "label": label, "mask": mask})
     return base, cards
 
+_scrim = {}
+def bg_scrim():
+    """Background video ko halka kala karne + upar/neeche gehra (likhai saaf dikhe)."""
+    if "i" not in _scrim:
+        a = Image.new("L", (1, H))
+        px = []
+        for y in range(H):
+            v = 0.30
+            if y < 760: v += 0.40 * (1 - y / 760)
+            if y > H - 520: v += 0.45 * ((y - (H - 520)) / 520)
+            px.append(int(min(0.85, v) * 255))
+        a.putdata(px)
+        lay = Image.new("RGBA", (W, H), (8, 6, 2, 0))
+        lay.putalpha(a.resize((W, H)))
+        _scrim["i"] = lay
+    return _scrim["i"].copy()
+
 def make_reel(rates, cfg, when, day, out_path, voice=True, progress=None, rc=None):
-    """Return dict(ok, voice, seconds). Kai minute CPU le sakta hai."""
+    """Return dict(ok, voice, seconds, bg). Background clip (rc['_bg_clip']) ho to uske upar; kuch bigde to bina background ke."""
+    rc = rc if rc is not None else {}
+    clip = rc.get("_bg_clip")
+    if clip and os.path.exists(clip):
+        try:
+            return _make_reel(rates, cfg, when, day, out_path, voice, progress, rc)
+        except Exception as e:
+            LAST_ERR["msg"] = "bg fail: " + str(e)[:150]
+            rc["_bg_clip"] = None
+            rc["_bg_failed"] = True
+    return _make_reel(rates, cfg, when, day, out_path, voice, progress, rc)
+
+def _make_reel(rates, cfg, when, day, out_path, voice=True, progress=None, rc=None):
     if not have_ffmpeg():
         raise RuntimeError("ffmpeg install nahi hai")
     tmp = tempfile.mkdtemp(prefix="reel_")
@@ -255,7 +287,9 @@ def make_reel(rates, cfg, when, day, out_path, voice=True, progress=None, rc=Non
             subprocess.run([ffbin("ffmpeg"), "-y", "-v", "error"] + parts + ["-filter_complex", filt, "-map", "[v]", "-ar", "44100", "-ac", "1", audio], check=True, timeout=120)
         # chime mix
         # --- frames
-        base, cards = build_layers(rates, cfg, when)
+        bgclip = rc.get("_bg_clip")
+        usebg = bool(bgclip and os.path.exists(bgclip))
+        base, cards = build_layers(rates, cfg, when, bg=usebg)
         card_start = {}
         keymap = ["g24", "j22", "j18", "silver"]
         order = [k for k in keymap if any(s[0] == k for s in segs)]
@@ -265,9 +299,18 @@ def make_reel(rates, cfg, when, day, out_path, voice=True, progress=None, rc=Non
         band = Image.linear_gradient("L").rotate(90).resize((260, 8))
         band = band.resize((260, 400))
         n = int(total * FPS)
-        cmd = [ffbin("ffmpeg"), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H), "-r", str(FPS), "-i", "-"]
-        if audio:
-            cmd += ["-i", audio]
+        if usebg:
+            cmd = [ffbin("ffmpeg"), "-y", "-v", "error", "-stream_loop", "-1", "-i", bgclip,
+                   "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "%dx%d" % (W, H), "-r", str(FPS), "-i", "-"]
+            if audio:
+                cmd += ["-i", audio]
+            cmd += ["-filter_complex", "[0:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,fps=%d,setsar=1[b];[b][1:v]overlay=shortest=1:format=auto,format=yuv420p[v]" % (W, H, W, H, FPS), "-map", "[v]"]
+            if audio:
+                cmd += ["-map", "2:a"]
+        else:
+            cmd = [ffbin("ffmpeg"), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H), "-r", str(FPS), "-i", "-"]
+            if audio:
+                cmd += ["-i", audio]
         cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p", "-r", str(FPS)]
         if audio:
             cmd += ["-c:a", "aac", "-b:a", "128k", "-shortest"]
@@ -277,7 +320,10 @@ def make_reel(rates, cfg, when, day, out_path, voice=True, progress=None, rc=Non
             for f in range(n):
                 t = f / FPS
                 fade = 0.55 + 0.45 * ease(t / 0.5)  # pehla frame kala nahi (profile cover)
-                frame = base.convert("RGBA")
+                if usebg:
+                    frame = bg_scrim(); frame.alpha_composite(base)
+                else:
+                    frame = base.convert("RGBA")
                 for ci, c in enumerate(cards):
                     s0 = card_start.get(ci, 1e9)
                     a = ease((t - s0) / 0.55)
@@ -295,13 +341,17 @@ def make_reel(rates, cfg, when, day, out_path, voice=True, progress=None, rc=Non
                     if a < 1:
                         lay.putalpha(lay.getchannel("A").point(lambda v, a=a: int(v * a)))
                     frame.alpha_composite(lay, (0, c["y"] + int((1 - a) * 46)))
-                frame = frame.convert("RGB")
+                if not usebg:
+                    frame = frame.convert("RGB")
                 # halka zoom (Ken Burns) + shuruaati fade
                 z = 1.0 + 0.035 * (t / total)
                 zw, zh = int(W * z), int(H * z)
                 frame = frame.resize((zw, zh), Image.BILINEAR).crop(((zw - W) // 2, (zh - H) // 2, (zw - W) // 2 + W, (zh - H) // 2 + H))
                 if fade < 1:
-                    frame = Image.blend(Image.new("RGB", (W, H), (0, 0, 0)), frame, fade)
+                    if usebg:
+                        frame.putalpha(frame.getchannel("A").point(lambda v, fd=fade: int(v * fd)))
+                    else:
+                        frame = Image.blend(Image.new("RGB", (W, H), (0, 0, 0)), frame, fade)
                 p.stdin.write(frame.tobytes())
                 if progress and f % 24 == 0:
                     progress(f / n)
@@ -312,6 +362,6 @@ def make_reel(rates, cfg, when, day, out_path, voice=True, progress=None, rc=Non
         finally:
             if p.poll() is None:
                 p.kill()
-        return {"ok": True, "voice": voiced, "seconds": round(total, 1), "engine": rc.get("_used", "") if voiced else "", "fallback": bool(rc.get("_fallback")), "err": LAST_ERR["msg"] if (rc.get("_fallback") or not voiced) else ""}
+        return {"ok": True, "bg": os.path.basename(bgclip) if usebg else "", "bg_failed": bool(rc.get("_bg_failed")), "voice": voiced, "seconds": round(total, 1), "engine": rc.get("_used", "") if voiced else "", "fallback": bool(rc.get("_fallback")), "err": LAST_ERR["msg"] if (rc.get("_fallback") or not voiced) else ""}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

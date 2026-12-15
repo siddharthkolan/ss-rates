@@ -106,7 +106,7 @@ def box(img, xy, radius, fill=None, outline=None, width=2):
     ImageDraw.Draw(lay).rounded_rectangle([0, 0, x1 - x0, y1 - y0], radius=radius, fill=fill, outline=outline, width=width)
     img.alpha_composite(lay, (x0, y0))
 
-def render(fmt, rates, cfg, when, skip_rows=False, rows_out=None):
+def render(fmt, rates, cfg, when, skip_rows=False, rows_out=None, transparent=False):
     """rates: dict g24/j22/j18/silver (float). cfg: theme, heading, note, show_18k, show_silver. when: '11 December 2026 | 10:00 AM'"""
     W, H = SIZES.get(fmt, SIZES["post"])
     k = {"story": 1.0, "post": 0.8, "square": 0.56}.get(fmt, 0.8)
@@ -121,6 +121,8 @@ def render(fmt, rates, cfg, when, skip_rows=False, rows_out=None):
     else:
         img = ImageChops.add(img, glow.point(lambda v: int(v * 0.12)))
     img = img.convert("RGBA")
+    if transparent:   # reel ke background video ke upar: peeche ka rang hata do, sirf likhai/logo/border rakho
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([26, 26, W - 26, H - 26], radius=26, outline=T["gold2"] + (255,), width=3)
     box(img, [44, 44, W - 44, H - 44], 18, outline=T["gold1"] + (110,), width=1)
@@ -200,7 +202,7 @@ def render(fmt, rates, cfg, when, skip_rows=False, rows_out=None):
     _, h = draw_text(img, W // 2, fy, "22 Jineshwar Market, Azad Chowk, Jaora (M.P.)", sans(int(27 * k + 1), "Regular"), T["muted"], anchor="m")
     fy += h + int(10 * k)
     draw_text(img, W // 2, fy, "@ss_jewellers_jaora", sans(int(31 * k + 2), "Medium"), None, anchor="m", grad=(T["gold1"], T["gold2"]))
-    return img.convert("RGB")
+    return img if transparent else img.convert("RGB")
 
 def _inr(n):
     n = int(round(n))
