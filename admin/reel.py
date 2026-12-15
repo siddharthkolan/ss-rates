@@ -30,7 +30,7 @@ def hindi_num(n):
     return " ".join(parts)
 
 DEFAULT_SCRIPT = {
-    "intro": "नमस्कार! श्री एस एस ज्वेलर्स, जावरा। आज {date} का भाव।",
+    "intro": "नमस्कार! श्री एसएस ज्वेलर्स, जावरा। आज {date} का भाव।",
     "live": "आप भी जानना चाहते हैं लाइव भाव? तो बस इस रील पर भाव कमेंट करें, और भाव सीधे आपके इनबॉक्स में पाएँ।",
     "g24": "सोना चौबीस कैरेट, {rate} रुपये।",
     "j22": "ज्वेलरी बाईस कैरेट, {rate} रुपये।",
@@ -143,6 +143,7 @@ def deepen(src, dst):
 def synth(text, path, rc):
     """rc: engine ('google'/'eleven'), gender ('female'/'male'), eleven_key, eleven_voice_female/male. True = path par audio ban gayi."""
     rc = rc or {}
+    text = text.replace("एस एस", "एसएस").replace("एस. एस.", "एसएस").replace("S S", "एसएस")   # SS ek hi shabd mein bole
     gender = rc.get("gender", "female")
     if rc.get("engine") == "eleven" and rc.get("eleven_key"):
         vid = rc.get("eleven_voice_male" if gender == "male" else "eleven_voice_female")
