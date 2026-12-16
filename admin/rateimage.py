@@ -249,3 +249,102 @@ def render_cover(cfg, date_txt, line="COMMENT  “BHAV”"):
     draw_text(img, W // 2, y + (chh - m[0] - m[1]) // 2 + 2, line, cf, (20, 14, 6) if dark else (255, 250, 235), sp=3, anchor="m"); y += chh + 40
     draw_text(img, W // 2, y, "@ss_jewellers_jaora", sans(44, "Medium"), None, anchor="m", grad=g)
     return img.convert("RGB")
+
+
+# ---------------------------------------------------------------- alert reel (bhav tez badla)
+ALERT_TXT = {  # kind: (adjective sona/pulling, adjective chandi, tag)
+    "massive_drop": ("BAHUT SASTA!", "BAHUT SASTI!", "MASSIVE PRICE DROP"),
+    "drop": ("SASTA", "SASTI", "PRICE DROP"),
+    "up": ("MEHENGA", "MEHENGI", "PRICE UP"),
+    "massive_up": ("BAHUT MEHENGA!", "BAHUT MEHENGI!", "MASSIVE PRICE UP"),
+}
+
+def alert_title(it):
+    adj = ALERT_TXT[it["kind"]][0 if it["metal"] == "sona" else 1]
+    return "%s %s" % (it["metal"].upper(), adj), ALERT_TXT[it["kind"]][2]
+
+def alert_color(kind, dark):
+    if kind.endswith("drop"):
+        return (62, 214, 116) if dark else (22, 138, 68)
+    return (242, 84, 76) if dark else (200, 40, 40)
+
+def _arrow(img, cx, cy, w, h, col, down):
+    """Bada teer (triangle) + halka glow."""
+    lay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    sh = h * 0.52  # sir ki ooNchai
+    bw = w * 0.42  # dande ki chaudai
+    if down:
+        pts = [(cx - bw / 2, cy - h / 2), (cx + bw / 2, cy - h / 2), (cx + bw / 2, cy + h / 2 - sh), (cx + w / 2, cy + h / 2 - sh), (cx, cy + h / 2), (cx - w / 2, cy + h / 2 - sh), (cx - bw / 2, cy + h / 2 - sh)]
+    else:
+        pts = [(cx - bw / 2, cy + h / 2), (cx + bw / 2, cy + h / 2), (cx + bw / 2, cy - h / 2 + sh), (cx + w / 2, cy - h / 2 + sh), (cx, cy - h / 2), (cx - w / 2, cy - h / 2 + sh), (cx - bw / 2, cy - h / 2 + sh)]
+    d.polygon(pts, fill=col + (255,))
+    glow = lay.filter(ImageFilter.GaussianBlur(26))
+    glow.putalpha(glow.getchannel("A").point(lambda v: int(v * 0.8)))
+    img.alpha_composite(glow)
+    img.alpha_composite(lay)
+
+def _fit(txt, make, size, maxw, sp=0):
+    f = make(size)
+    while text_w(txt, f, sp) > maxw and size > 24:
+        size -= 4
+        f = make(size)
+    return f
+
+def render_alert(cfg, items, when):
+    """items: [{metal:'sona'|'chandi', unit:'24K sona · per 10 gram', now, prev, kind}] (1 ya 2). 1080x1920 image."""
+    W, H = 1080, 1920
+    T = THEMES.get(cfg.get("theme"), THEMES["dark"])
+    dark = cfg.get("theme", "dark") != "ivory"
+    img = vgrad((W, H), T["bg1"], T["bg2"]).convert("RGB")
+    tint = alert_color(items[0]["kind"], dark) if len({i["kind"].split("_")[-1] for i in items}) == 1 else T["glow"]
+    glow = Image.new("RGB", (W // 4, H // 4), (0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([W // 4 * 0.0, H // 4 * 0.18, W // 4 * 1.0, H // 4 * 0.82], fill=tint)
+    glow = glow.filter(ImageFilter.GaussianBlur(46)).resize((W, H), Image.LANCZOS)
+    img = ImageChops.add(img, glow.point(lambda v: int(v * (0.30 if dark else 0.12)))).convert("RGBA")
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([26, 26, W - 26, H - 26], radius=26, outline=T["gold2"] + (255,), width=3)
+    box(img, [44, 44, W - 44, H - 44], 18, outline=T["gold1"] + (110,), width=1)
+    g = (T["gold1"], T["gold2"])
+    # header
+    lg = gold_logo(150, T["gold1"], T["gold2"])
+    img.alpha_composite(lg, ((W - lg.width) // 2, 78))
+    y = 78 + lg.height + 8
+    _, h = draw_text(img, W // 2, y, "SHREE SS JEWELLERS", serif(54), None, sp=5, anchor="m", grad=g); y += h + 4
+    _, h = draw_text(img, W // 2, y, when, sans(30, "Medium"), T["muted"], sp=2, anchor="m"); y += h + 22
+    top, bottom = y + 10, 1760
+    n = len(items)
+    bh = (bottom - top) // n
+    for i, it in enumerate(items):
+        y0 = top + i * bh
+        col = alert_color(it["kind"], dark)
+        down = it["kind"].endswith("drop")
+        chg = it["now"] - it["prev"]
+        pct = abs(chg) / float(it["prev"]) * 100 if it["prev"] else 0
+        k = 1.0 if n == 1 else 0.60
+        if n == 2 and i == 1:
+            d.line([(150, y0 - 6), (W - 150, y0 - 6)], fill=T["gold2"] + (120,), width=2)
+        cy = y0 + int(150 * k) + (10 if n == 1 else 0)
+        _arrow(img, W // 2, cy, int(250 * k), int(250 * k), col, down)
+        y = cy + int(125 * k) + int(34 * k)
+        title, tag = alert_title(it)
+        tf = _fit(title, lambda s: serif(s, 800), int(122 * k), W - 110, 3)
+        _, h = draw_text(img, W // 2, y, title, tf, col, sp=3, anchor="m"); y += h + int(8 * k)
+        pf = sans(int(38 * k) + 4, "Bold")
+        pw = int(text_w(tag, pf, 3)) + int(80 * k)
+        ph = int(76 * k) + 6
+        box(img, [(W - pw) // 2, y, (W + pw) // 2, y + ph], ph // 2, outline=col + (255,), width=3)
+        m = pf.getmetrics()
+        draw_text(img, W // 2, y + (ph - m[0] - m[1]) // 2 + 2, tag, pf, col, sp=3, anchor="m"); y += ph + int(34 * k)
+        pr = _fit(_inr(it["now"]), lambda s: serif(s, 800), int(160 * k), W - 150)
+        _, h = draw_text(img, W // 2, y, _inr(it["now"]), pr, None, anchor="m", grad=g); y += h
+        _, h = draw_text(img, W // 2, y, it["unit"], sans(int(34 * k) + 4, "Medium"), T["muted"], sp=1, anchor="m"); y += h + int(14 * k)
+        cf = sans(int(54 * k) + 4, "Bold")
+        ctxt = "%s %s  (%.1f%%)" % ("-" if chg < 0 else "+", _inr(abs(chg)), pct)
+        cwid = int(text_w(ctxt, cf, 1))
+        draw_text(img, W // 2 + int(30 * k), y, ctxt, cf, col, sp=1, anchor="m"); y += cf.size + int(14 * k)
+        draw_text(img, W // 2, y, "kal ka bhav  %s" % _inr(it["prev"]), sans(int(32 * k) + 4, "Medium"), T["label"], anchor="m")
+    # footer
+    diamond_divider(img, 1790, 420, T["gold2"] + (255,))
+    draw_text(img, W // 2, 1812, "WhatsApp: 9009087382   |   @ss_jewellers_jaora", sans(34, "Medium"), None, anchor="m", grad=g)
+    return img.convert("RGB")

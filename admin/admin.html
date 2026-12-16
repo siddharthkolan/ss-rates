@@ -247,6 +247,12 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
  <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="b" id="rsv">Reel settings save</button><button class="b g" id="rrun">Abhi reel banao</button></div>
  <div id="rvid" style="margin-top:10px"></div>
  <div class="sm" style="word-break:break-all;margin-top:8px">Public link: <code id="rlk"></code></div></div>
+ <div class="card"><h2>Alert reel (Sasta / Mehenga)</h2><div class="sm">Kal ke aakhri bhav se tulna karke bada teer (▼ hara = sasta, ▲ laal = mehenga) aur bada title wali reel banti hai, Hindi awaaz ke saath. Sirf button dabane par banti hai, apne aap post nahi hoti.</div>
+ <div id="alp" class="sm" style="margin-top:8px">Dekh raha hoon...</div>
+ <div class="row" style="margin-top:8px"><label><input type="checkbox" id="alg" checked> Sona</label><label><input type="checkbox" id="als" checked> Chandi</label></div>
+ <div class="row" style="margin-top:8px"><div><label>"Massive" sona (₹ / 10 gram)</label><input id="agm" type="number" min="0"></div><div><label>"Massive" chandi (₹ / kg)</label><input id="asm" type="number" min="0"></div></div>
+ <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="b" id="alsv">Limit save</button><button class="b g" id="alrun">Alert reel banao</button></div>
+ <div id="alst" class="sm" style="margin-top:8px"></div><div id="alvid" style="margin-top:10px"></div></div>
  <div class="card"><h2>Reel: awaaz aur script</h2>
  <div class="row"><div><label>Awaaz ka engine</label><select id="reng"><option value="google">Google (free)</option><option value="eleven">ElevenLabs</option><option value="smallest">Smallest.ai</option></select></div>
  <div><label>Awaaz</label><select id="rgen"><option value="female">Female</option><option value="male">Male</option></select></div></div>
@@ -317,6 +323,17 @@ async function vImg(){const rc=await api("/reelcfg"),r=await api("/imgcfg"),key=
  rdraw();
  $("#rsv").onclick=async()=>{try{await api("/imgcfg",{method:"PUT",body:{reel:$("#irl").checked,voice:$("#ivo").checked,off_days:[...document.querySelectorAll(".iodc:checked")].map(e=>+e.value)}});toast("Save ho gaya")}catch(e){toast(e.message,1)}};
  $("#rrun").onclick=async()=>{try{await api("/reel/run",{method:"POST"});toast("Reel ban rahi hai, 1-3 minute lagenge");setTimeout(rdraw,1500)}catch(e){toast(e.message,1)}};
+ const KN={massive_drop:"BAHUT SASTA",drop:"SASTA",up:"MEHENGA",massive_up:"BAHUT MEHENGA"};
+ const aldraw=async()=>{if(!$("#alst"))return;const r=await api("/alert/status");const L=(await api("/daily")).files.find(n=>n.endsWith("-alert.mp4"));
+  $("#alst").innerHTML=!r.ready?`<span class="pill bad">ffmpeg nahi hai</span>`:r.running?`Ban rahi hai... ${Math.round(r.progress*100)}%`:r.err?`<span class="pill bad">Error</span> ${esc(r.err)}`:r.last?`Aakhri alert reel: ${esc(r.last.date)} (${r.last.seconds}s, ${r.last.voice?"awaaz hai":"bina awaaz"})`:"";
+  $("#alvid").innerHTML=L&&!r.running?`<video src="/admin/api/daily/${L}?inline=1" controls playsinline style="max-height:70vh;max-width:100%;border-radius:12px"></video><div style="margin-top:6px"><a href="/admin/api/daily/${L}"><button class="b" type="button">Download MP4</button></a> <button class="b" id="alshr" type="button">Share reel</button></div>`:"";
+  if($("#alshr"))$("#alshr").onclick=()=>shareFile(`/admin/api/daily/${L}?inline=1`,"alert-reel.mp4","video/mp4","Bhav alert - Shree S S Jewellers, Jaora");
+  if(r.running)setTimeout(aldraw,3000)};
+ const alpv=async()=>{try{const j=await api("/alert/preview");$("#agm").value=j.cfg.g_massive;$("#asm").value=j.cfg.s_massive;
+  $("#alp").innerHTML=j.items.length?j.items.map(i=>`<b>${i.metal==="sona"?"Sona 24K":"Chandi"}</b>: ${i.prev.toLocaleString("en-IN")} → ${i.now.toLocaleString("en-IN")} (${i.chg>0?"+":""}${Math.round(i.chg).toLocaleString("en-IN")}) = <b>${KN[i.kind]}</b>`).join("<br>"):"Kal ke bhav se abhi koi badlav nahi (ya history nahi mili)."}catch(e){$("#alp").textContent=e.message}};
+ alpv();aldraw();
+ $("#alsv").onclick=async()=>{try{await api("/alertcfg",{method:"PUT",body:{g_massive:+$("#agm").value,s_massive:+$("#asm").value}});toast("Save ho gaya");alpv()}catch(e){toast(e.message,1)}};
+ $("#alrun").onclick=async()=>{try{const m=[];if($("#alg").checked)m.push("sona");if($("#als").checked)m.push("chandi");if(!m.length)throw new Error("Sona ya chandi chuno");await api("/alert/run",{method:"POST",body:{metals:m}});toast("Alert reel ban rahi hai, 1-3 minute lagenge");setTimeout(aldraw,1500)}catch(e){toast(e.message,1)}};
  const q=()=>`fmt=${$("#if").value}&theme=${$("#it").value}&heading=${encodeURIComponent($("#ih").value)}&note=${encodeURIComponent($("#in").value)}&show_18k=${$("#i18").checked?1:0}&show_silver=${$("#isv").checked?1:0}`;
  const pv=()=>{$("#iat").textContent="Taaza: "+new Date().toLocaleTimeString("en-IN");$("#ipv").src="/admin/api/image?"+q()+"&t="+Date.now();$("#idl").href="/admin/api/image?"+q()+"&dl=1";$("#ilk").textContent=`${location.origin}/rate-image.png?key=${key}&fmt=${$("#if").value}`};
  ["if","it","i18","isv"].forEach(i=>$("#"+i).onchange=pv);$("#irf").onclick=pv;

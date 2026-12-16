@@ -315,3 +315,94 @@ def make_reel(rates, cfg, when, day, out_path, voice=True, progress=None, rc=Non
         return {"ok": True, "voice": voiced, "seconds": round(total, 1), "engine": rc.get("_used", "") if voiced else "", "fallback": bool(rc.get("_fallback")), "err": LAST_ERR["msg"] if (rc.get("_fallback") or not voiced) else ""}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- alert reel (bhav tez badla)
+def alert_script(items, day):
+    """[(key, text)] - intro, har dhatu ek vaakya, outro."""
+    big = any(i["kind"].startswith("massive") for i in items)
+    segs = [("intro", "ध्यान दें! श्री एसएस ज्वेलर्स, जावरा। भाव में बड़ा उछाल या गिरावट!" if big else "श्री एसएस ज्वेलर्स, जावरा। भाव अपडेट!")]
+    for it in items:
+        down = it["kind"].endswith("drop")
+        chg = hindi_num(abs(it["now"] - it["prev"]))
+        if it["metal"] == "sona":
+            word = "सस्ता" if down else "महँगा"
+            pre = "बहुत " if it["kind"].startswith("massive") else ""
+            segs.append(("m_sona", "सोना चौबीस कैरेट %s%s हुआ। कल से %s रुपये %s। अब भाव %s रुपये।" % (pre, word, chg, "कम" if down else "ज़्यादा", hindi_num(it["now"]))))
+        else:
+            word = "सस्ती" if down else "महँगी"
+            pre = "बहुत " if it["kind"].startswith("massive") else ""
+            segs.append(("m_chandi", "चाँदी %s%s हुई। कल से %s रुपये %s। अब भाव %s रुपये किलो।" % (pre, word, chg, "कम" if down else "ज़्यादा", hindi_num(it["now"]))))
+    segs.append(("outro", "लाइव भाव पाने के लिए इस रील पर भाव कमेंट करें।"))
+    return segs
+
+def make_alert_reel(items, cfg, when, day, out_path, voice=True, progress=None, rc=None):
+    """items: rateimage.render_alert wale. Ek hi tasveer, halka zoom + awaaz. Return dict(ok, voice, seconds)."""
+    import rateimage as ri
+    if not have_ffmpeg():
+        raise RuntimeError("ffmpeg install nahi hai")
+    tmp = tempfile.mkdtemp(prefix="alert_")
+    try:
+        rc = rc if rc is not None else {}
+        segs = alert_script(items, day)
+        wavs, durs, voiced = [], [], True
+        for i, (key, text) in enumerate(segs):
+            mp3 = os.path.join(tmp, "s%d.mp3" % i)
+            if voice and synth(text, mp3, rc):
+                try:
+                    fast = os.path.join(tmp, "f%d.wav" % i)
+                    subprocess.run([ffbin("ffmpeg"), "-y", "-v", "error", "-i", mp3, "-filter:a", "atempo=%.2f" % SPEED, "-ar", "44100", "-ac", "1", fast], check=True, timeout=60)
+                    durs.append(duration(fast)); wavs.append(fast); continue
+                except Exception:
+                    pass
+            voiced = False
+            break
+        if not voiced:
+            wavs, durs = [], [2.8] + [3.4] * len(items) + [3.0]
+        gap = 0.18
+        starts, t = [], 0.5
+        for d in durs:
+            starts.append(t)
+            t += d + gap
+        total = t + 0.9
+        audio = None
+        if voiced:
+            parts = []
+            for w in wavs:
+                parts += ["-i", w]
+            filt = "".join("[%d:a]adelay=%d|%d,apad[a%d];" % (i, int(starts[i] * 1000), int(starts[i] * 1000), i) for i in range(len(wavs)))
+            filt += "".join("[a%d]" % i for i in range(len(wavs))) + "amix=inputs=%d:normalize=0,atrim=0:%.2f[v]" % (len(wavs), total)
+            audio = os.path.join(tmp, "voice.wav")
+            subprocess.run([ffbin("ffmpeg"), "-y", "-v", "error"] + parts + ["-filter_complex", filt, "-map", "[v]", "-ar", "44100", "-ac", "1", audio], check=True, timeout=120)
+        base = ri.render_alert(cfg, items, when)
+        n = int(total * FPS)
+        cmd = [ffbin("ffmpeg"), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H), "-r", str(FPS), "-i", "-"]
+        if audio:
+            cmd += ["-i", audio]
+        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p", "-r", str(FPS)]
+        if audio:
+            cmd += ["-c:a", "aac", "-b:a", "128k", "-shortest"]
+        cmd += ["-movflags", "+faststart", out_path]
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            for f in range(n):
+                t = f / FPS
+                fade = 0.55 + 0.45 * ease(t / 0.4)
+                z = 1.0 + 0.04 * (t / total)
+                zw, zh = int(W * z), int(H * z)
+                frame = base.resize((zw, zh), Image.BILINEAR).crop(((zw - W) // 2, (zh - H) // 2, (zw - W) // 2 + W, (zh - H) // 2 + H))
+                if fade < 1:
+                    frame = Image.blend(Image.new("RGB", (W, H), (0, 0, 0)), frame, fade)
+                p.stdin.write(frame.tobytes())
+                if progress and f % 24 == 0:
+                    progress(f / n)
+            p.stdin.close()
+            err = p.stderr.read().decode("utf-8", "replace")
+            if p.wait() != 0:
+                raise RuntimeError("ffmpeg fail: " + err[-200:])
+        finally:
+            if p.poll() is None:
+                p.kill()
+        return {"ok": True, "voice": voiced, "seconds": round(total, 1), "engine": rc.get("_used", "") if voiced else "", "fallback": bool(rc.get("_fallback")), "err": LAST_ERR["msg"] if (rc.get("_fallback") or not voiced) else ""}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

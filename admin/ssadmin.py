@@ -698,7 +698,7 @@ def app_icon(size):
 
 def daily_files():
     try:
-        return sorted([n for n in os.listdir(DAILY_DIR) if re.match(r"^\d{4}-\d{2}-\d{2}-((post|story|square)\.png|reel\.mp4)$", n)], reverse=True)
+        return sorted([n for n in os.listdir(DAILY_DIR) if re.match(r"^\d{4}-\d{2}-\d{2}-((post|story|square)\.png|reel\.mp4|alert\.mp4)$", n)], reverse=True)
     except OSError:
         return []
 
@@ -811,6 +811,81 @@ def run_reel(day=None):
             reel_state["err"] = str(e)[:300]
         finally:
             reel_state["running"] = False
+    threading.Thread(target=job, daemon=True).start()
+    return True
+
+
+# ---------------------------------------------------------------- alert reel (Price Drop / Price Up)
+DEFAULT_ALERTCFG = {"g_massive": 1000, "s_massive": 3000, "g_min": 100, "s_min": 300}
+
+def get_alertcfg():
+    c = dict(DEFAULT_ALERTCFG)
+    for k, v in jload("alertcfg.json", {}).items():
+        if k in c:
+            try: c[k] = float(v)
+            except Exception: pass
+    return c
+
+def prev_close(key):
+    """Kal ka bhav = aaj raat 12 baje (IST) se pehle ka aakhri record."""
+    mid = int(datetime.now(IST).replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+    c = db()
+    r = c.execute("SELECT v FROM h WHERE k=? AND ts<? ORDER BY ts DESC LIMIT 1", (key, mid)).fetchone()
+    c.close()
+    return float(r[0]) if r else None
+
+def alert_items(metals=("sona", "chandi")):
+    cfg = get_alertcfg()
+    d = derived()
+    out = []
+    for metal, key, unit, big, mn in (("sona", "g24", "24K sona \u00b7 per 10 gram", cfg["g_massive"], cfg["g_min"]),
+                                      ("chandi", "silver", "chandi \u00b7 per kg", cfg["s_massive"], cfg["s_min"])):
+        if metal not in metals or key not in d:
+            continue
+        prev = prev_close(key)
+        if prev is None:
+            continue
+        chg = d[key] - prev
+        if chg == 0:
+            continue
+        kind = ("massive_" if abs(chg) >= big else "") + ("drop" if chg < 0 else "up")
+        if kind in ("up", "drop") and abs(chg) < mn:
+            kind = kind  # chhota badlav bhi dikhao (sirf plain Price Up/Drop)
+        out.append({"metal": metal, "unit": unit, "now": d[key], "prev": prev, "kind": kind, "chg": chg})
+    return out
+
+alert_state = {"running": False, "progress": 0.0, "err": "", "info": None, "day": ""}
+
+def run_alert(metals):
+    day = datetime.now(IST).strftime("%Y-%m-%d")
+    with lock:
+        if alert_state["running"] or reel_state["running"]:
+            return False
+        alert_state.update(running=True, progress=0.0, err="", day=day)
+    def job():
+        try:
+            if not reel_ready():
+                raise RuntimeError("ffmpeg ya reel.py install nahi hai")
+            items = alert_items(metals)
+            if not items:
+                raise ValueError("kal se bhav mein koi badlav nahi (ya history nahi mili)")
+            cfg = effective_cfg(get_imgcfg(), day)
+            when = datetime.now(IST).strftime("%d %B %Y  \u00b7  %I:%M %p").lstrip("0")
+            out = os.path.join(DAILY_DIR, "%s-alert.mp4" % day)
+            tmpo = out + ".part.mp4"
+            rc = get_reelcfg()
+            rc["eleven_key"] = get_settings().get("eleven_key", "")
+            rc["smallest_key"] = get_settings().get("smallest_key", "")
+            info = reel.make_alert_reel(items, cfg, when, datetime.strptime(day, "%Y-%m-%d").date(), tmpo, voice=cfg.get("voice", True),
+                                        progress=lambda p: alert_state.update(progress=round(p, 2)), rc=rc)
+            os.replace(tmpo, out)
+            info["items"] = [{k: v for k, v in i.items() if k in ("metal", "kind", "now", "prev")} for i in items]
+            alert_state["info"] = info
+            jsave("alert_state.json", {"date": day, "time": int(time.time()), **info})
+        except Exception as e:
+            alert_state["err"] = str(e)[:300]
+        finally:
+            alert_state["running"] = False
     threading.Thread(target=job, daemon=True).start()
     return True
 
@@ -1357,6 +1432,24 @@ class H(BaseHTTPRequestHandler):
             except urllib.error.HTTPError as e:
                 raise RuntimeError("Smallest %s: %s" % (e.code, e.read().decode("utf-8", "replace")[:120]))
             return self.send(200, audio, "audio/wav")
+        if ep == "/alert/preview" and method == "GET":
+            return self.send(200, {"items": alert_items(), "cfg": get_alertcfg()})
+        if ep == "/alertcfg" and method == "PUT":
+            b = self.body()
+            c = get_alertcfg()
+            for k in c:
+                if k in b:
+                    c[k] = max(0.0, float(b[k]))
+            jsave("alertcfg.json", c)
+            return self.send(200, {"ok": True, "cfg": c})
+        if ep == "/alert/run" and method == "POST":
+            if not reel_ready():
+                raise RuntimeError("Reel ke liye ffmpeg chahiye (installer chalao)")
+            b = self.body() or {}
+            m = [x for x in (b.get("metals") or ["sona", "chandi"]) if x in ("sona", "chandi")] or ["sona", "chandi"]
+            return self.send(200, {"ok": True, "started": run_alert(m)})
+        if ep == "/alert/status" and method == "GET":
+            return self.send(200, {**alert_state, "ready": reel_ready(), "last": jload("alert_state.json", None)})
         if ep == "/reel/run" and method == "POST":
             if not reel_ready():
                 raise RuntimeError("Reel ke liye ffmpeg chahiye (installer chalao)")
