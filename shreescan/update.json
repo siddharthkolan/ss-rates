@@ -1,6 +1,6 @@
 {
- "version": "1.2.0",
- "zip": "ShreeScan-Update-1.2.0.zip",
- "sha256": "efdacc6568bced80ca7037e8245f271504a7f63ed53166d4811a2bd0905aad5c",
- "notes": "Drag & drop se photo, auto update, logo"
+ "version": "1.3.0",
+ "zip": "ShreeScan-Update-1.3.0.zip",
+ "sha256": "48bab434f571ccd54c0f34bf431e136d7aa00db1360d53b729f957138d5a0a7f",
+ "notes": "Print: A5 paper ya A4 par 2 A5 saath-saath"
 }
