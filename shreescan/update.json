@@ -1,6 +1,6 @@
 {
- "version": "1.3.15",
- "zip": "ShreeScan-Update-1.3.15.zip",
- "sha256": "4669faeae60662feaf170aea12798df7cc6bf6492052f8d080084006126f1938",
- "notes": "Phone se bhi PC ke printer par seedha A5 print"
+ "version": "1.3.16",
+ "zip": "ShreeScan-Update-1.3.16.zip",
+ "sha256": "7ff59d3d0895724e9bc36e60258bafcfaf38067ecdf228ea8369c55a9269ee5c",
+ "notes": "Customers select/select-all karke delete, delete password ke saath (sirf PC)"
 }
