@@ -1,6 +1,6 @@
 {
- "version": "1.3.4",
- "zip": "ShreeScan-Update-1.3.4.zip",
- "sha256": "96a47657ea1e277b5c11a00d5e48a9e9f514efb765651f1418a317f5bc0fcdbb",
- "notes": "Printer jaanch (sirf padhna)"
+ "version": "1.3.5",
+ "zip": "ShreeScan-Update-1.3.5.zip",
+ "sha256": "81455720b5c94cc932daf71410bd8ecacd750c741d33dd793963d59184084330",
+ "notes": "A5 seedha print: driver ke naap se"
 }
