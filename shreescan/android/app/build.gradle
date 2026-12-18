@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.shreess.scan'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.shreess.scan'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('SS_KEYSTORE') ?: 'none.jks')
+            storePassword System.getenv('SS_STOREPASS')
+            keyAlias 'shreescan'
+            keyPassword System.getenv('SS_STOREPASS')
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'androidx.core:core:1.12.0' }
