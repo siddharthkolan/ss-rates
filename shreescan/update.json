@@ -1,6 +1,6 @@
 {
- "version": "1.3.0",
- "zip": "ShreeScan-Update-1.3.0.zip",
- "sha256": "48bab434f571ccd54c0f34bf431e136d7aa00db1360d53b729f957138d5a0a7f",
- "notes": "Print: A5 paper ya A4 par 2 A5 saath-saath"
+ "version": "1.3.1",
+ "zip": "ShreeScan-Update-1.3.1.zip",
+ "sha256": "a21115c08e62e4dc185a674297a8e92a78449d8c5194a363f9c59fa6d771656a",
+ "notes": "Print, scanner, camera aur filter ki aapki choice yaad rahegi"
 }
