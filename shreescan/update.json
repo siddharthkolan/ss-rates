@@ -1,6 +1,6 @@
 {
- "version": "1.3.3",
- "zip": "ShreeScan-Update-1.3.3.zip",
- "sha256": "7b9335c3d28bb4e0d3f3398895916f9481052e3c30282d215179441ec5a7f7df",
- "notes": "Print: upar ki jagah ka box"
+ "version": "1.3.4",
+ "zip": "ShreeScan-Update-1.3.4.zip",
+ "sha256": "96a47657ea1e277b5c11a00d5e48a9e9f514efb765651f1418a317f5bc0fcdbb",
+ "notes": "Printer jaanch (sirf padhna)"
 }
