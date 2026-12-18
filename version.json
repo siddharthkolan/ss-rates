@@ -1,6 +1,6 @@
 {
-  "versionCode": 48,
-  "versionName": "2.22",
+  "versionCode": 49,
+  "versionName": "2.23",
   "apk": "https://raw.githubusercontent.com/siddharthkolan/ss-rates/main/SS-Rates.apk",
-  "notes": "TV: GST jewellery rate line-style, bade neeche ke symbols"
+  "notes": "Naya app (asli Android SDK build): Ratnam feed, 50 ka round-off, behtar speed"
 }
