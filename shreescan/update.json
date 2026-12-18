@@ -1,6 +1,6 @@
 {
- "version": "1.3.2",
- "zip": "ShreeScan-Update-1.3.2.zip",
- "sha256": "24c3e5a04312584f72faf25216daf0e01e0fdf42cab04381b7e6f6f80a4f0d58",
- "notes": "Print: printer shift ka hisaab, signature ab page par aayega"
+ "version": "1.3.3",
+ "zip": "ShreeScan-Update-1.3.3.zip",
+ "sha256": "7b9335c3d28bb4e0d3f3398895916f9481052e3c30282d215179441ec5a7f7df",
+ "notes": "Print: upar ki jagah ka box"
 }
