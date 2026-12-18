@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.shreess.rateboard'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.shreess.rateboard'
+        minSdk 24
+        targetSdk 34
+        versionCode 49
+        versionName '2.23'
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('SS_KEYSTORE') ?: 'none.jks')
+            storePassword System.getenv('SS_STOREPASS')
+            keyAlias System.getenv('SS_KEYALIAS') ?: 'ssrates'
+            keyPassword System.getenv('SS_STOREPASS')
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
