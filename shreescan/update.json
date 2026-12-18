@@ -1,6 +1,6 @@
 {
- "version": "1.3.17",
- "zip": "ShreeScan-Update-1.3.17.zip",
- "sha256": "faad364cef45fc7cd3a60e3a1b3305d181c0fd7f738613ad41bc67c5659023a1",
- "notes": "Print se pehle sheet grey (printer B&W), default scan look Grey"
+ "version": "1.4.0",
+ "zip": "ShreeScan-Update-1.4.0.zip",
+ "sha256": "63dba0506f206240252a951d6694b743ce2b13f13ec28bb490161050320f6410",
+ "notes": "Bahar se connect (relay) taiyaar, bahar ka alag password"
 }
