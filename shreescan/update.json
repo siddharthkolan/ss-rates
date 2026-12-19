@@ -1,6 +1,6 @@
 {
- "version": "1.4.0",
- "zip": "ShreeScan-Update-1.4.0.zip",
- "sha256": "63dba0506f206240252a951d6694b743ce2b13f13ec28bb490161050320f6410",
- "notes": "Bahar se connect (relay) taiyaar, bahar ka alag password"
+ "version": "1.4.1",
+ "zip": "ShreeScan-Update-1.4.1.zip",
+ "sha256": "074bc78a07ffc68be1c59b944f18fbce9e2b67b5277508b4964ccd36437affbb",
+ "notes": "Phone (same WiFi) bina PIN ke jud jata hai. Delete password aur bahar ka password waise hi"
 }
